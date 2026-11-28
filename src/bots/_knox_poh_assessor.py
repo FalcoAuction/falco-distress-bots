@@ -61,6 +61,11 @@ def lookup(fetch, hearing, today):
 
 
 def refresh(client, reviews, fetch, today=None):
+    # The agenda collector remains active; the prohibited assessor path does not.
+    return {"source_stopped": len(reviews)}
+
+
+def _retired_refresh(client, reviews, fetch, today=None):
     today = today or datetime.now(timezone.utc).date().isoformat()
     counts = Counter()
     table = client.table("homeowner_requests_staging")

@@ -619,3 +619,19 @@ class XrefAvmEnricherTests(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BoundedCandidateTests(unittest.TestCase):
+    def test_cursor_rotates_and_rejected_rows_stay_out(self):
+        import tempfile
+        from _fake_supabase import FakeClient
+        from src.bots._slim_read import bounded_candidates
+        client = FakeClient([
+            {"id": str(i).zfill(3), "staging_status": "rejected" if i == 1 else "pending"} for i in range(8)])
+        with tempfile.TemporaryDirectory() as root:
+            kw = dict(name="test", state_dir=root, max_rows=2, page_size=2, max_pages=2)
+            first = bounded_candidates(client, "homeowner_requests_staging", "id,staging_status", lambda r: True, **kw)
+            second = bounded_candidates(client, "homeowner_requests_staging", "id,staging_status", lambda r: True, **kw)
+            self.assertEqual([r["id"] for r in first], ["000", "002"])
+            self.assertEqual([r["id"] for r in second], ["003", "004"])
+            self.assertLessEqual(len(client.reads), 4)

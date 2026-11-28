@@ -302,6 +302,11 @@ def _list_pages_for_seed(seed: str) -> list[str]:
 
 
 def run():
+    from ._source_access import stop_result
+    return stop_result("public_notices")
+
+
+def _retired_run():
     allowed = sorted(get_allowed_counties_base())
     print(f"[PublicNoticesBot] SEEDS={SEEDS} allowed_counties={allowed} dts_window=[{_DTS_MIN},{_DTS_MAX}]")
 

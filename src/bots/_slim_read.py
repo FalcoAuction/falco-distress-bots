@@ -54,3 +54,70 @@ def unpack(row: Dict[str, Any], keys: Iterable[str], prefix: str) -> Dict[str, A
         if value is not None:
             out[k] = value
     return out
+
+
+def bounded_candidates(client, table, columns, predicate, *, name, max_rows=150, page_size=250, max_pages=8, state_dir=None, priority_dates=False):
+    """Primary-key scans only; rotate bounded windows, filter locally, never hide read failures.
+
+    Progress is a candidate-scan cursor, not a claim that matching work completed.
+    A full cycle revisits failures and changed records. No record is deleted.
+    """
+    import json
+    from pathlib import Path
+    import time
+    root = Path(state_dir or "data/candidate_cursors")
+    root.mkdir(parents=True, exist_ok=True)
+    path = root / (name + "-" + table + ".json")
+    after = json.loads(path.read_text()).get("after") if path.exists() else None
+    start = time.monotonic()
+    selected, read, byte_count, pages = [], 0, 0, 0
+    if priority_dates and table == STAGING:
+        from datetime import date, timedelta
+        priority = (client.table(table).select(columns).is_("property_value", "null")
+                    .neq("staging_status", "rejected").gte("trustee_sale_date", date.today().isoformat())
+                    .lte("trustee_sale_date", (date.today() + timedelta(days=30)).isoformat())
+                    .order("trustee_sale_date").limit(page_size).execute().data or [])
+        pages += 1
+        read += len(priority)
+        byte_count += len(json.dumps(priority, default=str).encode())
+        selected.extend(r for r in priority if in_play(r) and predicate(r))
+        selected = selected[:max(1, max_rows // 2)]
+    selected_ids = {r["id"] for r in selected}
+    for _ in range(max_pages):
+        q = client.table(table).select(columns).order("id").limit(page_size)
+        if after:
+            q = q.gt("id", after)
+        page = q.execute().data or []
+        pages += 1
+        read += len(page)
+        byte_count += len(json.dumps(page, default=str).encode())
+        if not page:
+            after = None
+            break
+        for row in page:
+            if after and row["id"] <= after:
+                raise RuntimeError("Candidate cursor did not advance")
+            after = row["id"]
+            if row["id"] not in selected_ids and in_play(row) and predicate(row):
+                selected.append(row)
+                selected_ids.add(row["id"])
+            if len(selected) >= max_rows:
+                break
+        if len(selected) >= max_rows:
+            break
+        if len(page) < page_size:
+            after = None
+            break
+    # No checkpoint is advanced if any page throws.
+    temp = path.with_suffix(".tmp")
+    temp.write_text(json.dumps({"after": after}))
+    temp.replace(path)
+    metrics = {"reader": name, "table": table, "rows": read, "pages": pages,
+               "json_bytes": byte_count, "selected": len(selected), "seconds": round(time.monotonic() - start, 3),
+               "cycle_complete": after is None}
+    report = Path("out/reports/candidate_reads.jsonl")
+    report.parent.mkdir(parents=True, exist_ok=True)
+    with report.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(metrics) + "\n")
+    print("[candidate_read] " + json.dumps(metrics))
+    return selected

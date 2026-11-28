@@ -80,6 +80,8 @@ class FakeClient:
 
     def respond(self, table, ops, payload):
         names = [o[0] for o in ops]
+        if names[0] == "insert":
+            return payload if isinstance(payload, list) else [payload]
         if table == "homeowner_requests_staging" and "select" in names:
             keys = next((a[1] for n, a in ops if n == "in_"), [])
             return [{"id": f"id-{k}", "pipeline_lead_key": k, "phone_metadata": None}
@@ -332,6 +334,25 @@ class WriteStagingTests(_FakeSupabase):
         for row in inserts[0][2]:
             self.assertEqual(row["staging_status"], "pending")
             self.assertIn("scraper_run_id", row)
+
+    def test_rejected_key_does_not_restage_or_refresh(self):
+        class Rejected(FakeClient):
+            def respond(self, table, ops, payload):
+                result = super().respond(table, ops, payload)
+                if table == "homeowner_requests_staging" and ops[0][0] == "select":
+                    for row in result:
+                        row["staging_status"] = "rejected"
+                return result
+        client = self.use(Rejected(pending_keys={"k0000"}))
+        self.assertEqual(BotBase()._write_staging(self._leads(1)), (0, 1))
+        self.assertFalse(any(c[1][0][0] in ("insert", "update") for c in client.calls))
+
+    def test_suppressed_insert_is_counted_as_duplicate(self):
+        class Suppressed(FakeClient):
+            def respond(self, table, ops, payload):
+                return [] if ops[0][0] == "insert" else super().respond(table, ops, payload)
+        self.use(Suppressed())
+        self.assertEqual(BotBase()._write_staging(self._leads(1)), (0, 1))
 
     def test_in_run_duplicates_collapse(self):
         leads = self._leads(3) + self._leads(3)

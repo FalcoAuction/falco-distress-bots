@@ -207,30 +207,27 @@ class WilliamsonAssessorBot(BotBase):
     # ── Candidate query ─────────────────────────────────────────────────────
 
     def _candidates(self, client) -> List[Dict[str, Any]]:
-        out: List[Dict[str, Any]] = []
-        for table in ("homeowner_requests", "homeowner_requests_staging"):
-            try:
-                q = (
-                    client.table(table)
-                    .select("id, property_address, county, owner_name_records, property_value, raw_payload")
-                    .or_("county.eq.williamson,property_address.ilike.%franklin%,property_address.ilike.%brentwood%,property_address.ilike.%nolensville%,property_address.ilike.%spring hill%,property_address.ilike.%fairview%")
-                    .is_("property_value", "null")
-                    # Live sale dates first; unordered, the cap filled
-                    # with whatever Postgres returned and upcoming sales
-                    # could wait indefinitely.
-                    .order("trustee_sale_date", desc=True, nullsfirst=False)
-                    .limit(500)
-                    .execute()
-                )
-                rows = getattr(q, "data", None) or []
-                for r in rows:
+        from ._slim_read import bounded_candidates, full_rows, in_play
+        from datetime import datetime, timedelta, timezone
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=getattr(self, "not_found_retry_days", 30))).isoformat()
+        out = []
+        for table in ("homeowner_requests_staging", "homeowner_requests"):
+            columns = "id,county,property_address,property_value,trustee_sale_date"
+            if table.endswith("_staging"):
+                columns += ",staging_status"
+            def eligible(r):
+                county = str(r.get("county") or "").lower().removesuffix(" county")
+                address = str(r.get("property_address") or "").lower()
+                return (r.get("property_value") is None and bool(address)
+                        and (county == "williamson" or (not county and any(city in address for city in ['franklin', 'brentwood', 'nolensville', 'spring hill', 'fairview'])))
+                        and (not r.get("last_miss") or r["last_miss"] < cutoff))
+            candidates = bounded_candidates(client, table, columns, eligible, name=self.name, max_rows=200//2, priority_dates=True)
+            fields = "id,property_address,county,owner_name_records,property_value,raw_payload" + (",staging_status" if table.endswith("_staging") else "")
+            for r in full_rows(client, table, fields, [r["id"] for r in candidates]).values():
+                if in_play(r) and r.get("property_value") is None:
                     r["__table__"] = table
                     out.append(r)
-            except Exception as e:
-                self.logger.warning(f"candidates query on {table} failed: {e}")
         return out
-
-    # ── Lookup ──────────────────────────────────────────────────────────────
 
     def _lookup(self, address: str) -> Optional[Dict[str, Any]]:
         parts = _split_address(address)

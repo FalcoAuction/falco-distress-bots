@@ -324,7 +324,7 @@ def write_outputs(result: Dict[str, Any], out_dir: Path) -> List[Path]:
             sheet.freeze_panes = "D2"
         summary.append([])
         summary.append(["Final check before paid trace", pre["checked_on"]])
-        summary.append(["Minimum runway to a signed auction contract (days)", pre["thresholds"]["min_runway_days"]])
+        summary.append(["Expedited feasibility review window (days)", pre["thresholds"]["min_runway_days"]])
         summary.append(["Queue", "Worklist rows", "Owner groups (best row)"])
         for q in QUEUES:
             summary.append([QUEUE_LABEL[q], pre["rows_by_queue"][q], pre["owner_groups_by_best_queue"][q]])
@@ -363,7 +363,8 @@ def main(argv: List[str]) -> int:
     if not skip_check:
         from .pretrace_check_bot import collect
         facts = json.loads(Path(facts_path).read_text(encoding="utf-8")) if facts_path else None
-        got = collect(client, cards, facts)
+        got = collect(client, cards, facts, refresh_cards=True)
+        cards = got["cards"]
         pretrace = got["results"]
         if got["unread"]:
             print("Could not read: " + ", ".join(got["unread"]) + ". Holds are unknown; affected rows are in Verify one fact first.",

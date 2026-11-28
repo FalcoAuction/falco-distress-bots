@@ -325,10 +325,6 @@ NEW_BOTS = [
     # Commercial review cards: parcel, owner entity, signer path, distress tie
     # on the building owner's parcel. Reads the lane tags written just above.
     ("cre_review", cre_review_bot.run),
-    # Final check before paid trace, after every lane review has written
-    # today's cards. Reads only; stores raw_payload.pretrace_check beside the
-    # card only when PRETRACE_CHECK_WRITE=1.
-    ("pretrace_check", pretrace_check_bot.run),
     ("stacked_distress_aggregator", stacked_distress_aggregator_bot.run),
     # Owner holds a TN aircraft worth ~$100K+ (free FAA registry zip).
     ("faa_aircraft", faa_aircraft_bot.run),
@@ -371,6 +367,8 @@ NEW_BOTS = [
     ("auto_promoter", auto_promoter_bot.run),
     # Autonomous brain — runs LAST so it sees fully-enriched leads
     ("decision_engine", decision_engine_bot.run),
+    # Clearance must see all mortgage, lien, contact and workflow updates.
+    ("pretrace_check", pretrace_check_bot.run),
 ]
 
 

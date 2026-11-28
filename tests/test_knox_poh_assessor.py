@@ -44,6 +44,6 @@ class CountyRollTests(unittest.TestCase):
     def test_no_lookup_for_cancelled_hearing(self):
         db, fetch = Mock(), Mock()
         self.assertEqual(refresh(db, {"old": {**CASE, "document_kind": "poh_agenda", "meeting_cancelled": True}},
-                                 fetch, DAY), {})
+                                 fetch, DAY), {"source_stopped": 1})
         fetch.assert_not_called()
         db.table.return_value.select.assert_not_called()

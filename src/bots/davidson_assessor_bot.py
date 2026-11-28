@@ -229,52 +229,27 @@ class DavidsonAssessorBot(BotBase):
     # ── Internal: query Supabase for Davidson candidates ────────────────────
 
     def _candidate_leads(self, client) -> List[Dict[str, Any]]:
-        """Return dicts of leads from BOTH live + staging that look like
-        Davidson County and lack property_value. Each row tagged with its
-        source table so we update the right one."""
+        from ._slim_read import bounded_candidates, full_rows, in_play
         from datetime import datetime, timedelta, timezone
-        cutoff = (datetime.now(timezone.utc) - timedelta(days=self.not_found_retry_days)).isoformat()
-        out: List[Dict[str, Any]] = []
-        for table in ("homeowner_requests", "homeowner_requests_staging"):
-            try:
-                q = (
-                    client.table(table)
-                    .select("id, property_address, county, owner_name_records, property_value, raw_payload")
-                    .or_(
-                        "county.eq.davidson,"
-                        "county.eq.Davidson,"
-                        "county.eq.Davidson County,"
-                        "property_address.ilike.%nashville%,"
-                        "property_address.ilike.%antioch%,"
-                        "property_address.ilike.%hermitage%,"
-                        "property_address.ilike.%madison%,"
-                        "property_address.ilike.%goodlettsville%,"
-                        "property_address.ilike.%old hickory%,"
-                        "property_address.ilike.%bellevue%,"
-                        "property_address.ilike.%whites creek%,"
-                        "property_address.ilike.%joelton%"
-                    )
-                    .is_("property_value", "null")
-                    # Skip rows PADCTN already couldn't match, until the
-                    # retry window passes. Second .or_ is AND-ed with the
-                    # county one by PostgREST.
-                    .or_(
-                        "raw_payload->padctn.is.null,"
-                        f"raw_payload->padctn->>not_found_at.lt.{cutoff}"
-                    )
-                    # Latest sale date first, no-date rows last. Ascending
-                    # put sales from months ago ahead of next month's, so
-                    # live leads waited behind dead ones.
-                    .order("trustee_sale_date", desc=True, nullsfirst=False)
-                    .limit(2000)
-                    .execute()
-                )
-                rows = getattr(q, "data", None) or []
-                for r in rows:
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=getattr(self, "not_found_retry_days", 30))).isoformat()
+        out = []
+        for table in ("homeowner_requests_staging", "homeowner_requests"):
+            columns = "id,county,property_address,property_value,trustee_sale_date"
+            if table.endswith("_staging"):
+                columns += ",staging_status"
+            columns += ",last_miss:raw_payload->padctn->>not_found_at"
+            def eligible(r):
+                county = str(r.get("county") or "").lower().removesuffix(" county")
+                address = str(r.get("property_address") or "").lower()
+                return (r.get("property_value") is None and bool(address)
+                        and (county == "davidson" or (not county and any(city in address for city in ['nashville', 'antioch', 'hermitage', 'madison', 'goodlettsville', 'old hickory', 'bellevue', 'whites creek', 'joelton'])))
+                        and (not r.get("last_miss") or r["last_miss"] < cutoff))
+            candidates = bounded_candidates(client, table, columns, eligible, name=self.name, max_rows=150//2, priority_dates=True)
+            fields = "id,property_address,county,owner_name_records,property_value,raw_payload" + (",staging_status" if table.endswith("_staging") else "")
+            for r in full_rows(client, table, fields, [r["id"] for r in candidates]).values():
+                if in_play(r) and r.get("property_value") is None:
                     r["__table__"] = table
                     out.append(r)
-            except Exception as e:
-                self.logger.warning(f"candidates query on {table} failed: {e}")
         return out
 
     def _park_miss(self, client, row: Dict[str, Any]) -> None:

@@ -66,6 +66,31 @@ STOPPED: Dict[str, Dict[str, Any]] = {
 }
 
 
+for _name in ("tn_public_notice", "tn_lis_pendens", "tn_boat_notice", "public_notices"):
+    STOPPED[_name] = {
+        "label": "Tennessee Public Notice", "host": "www.tnpublicnotice.com",
+        "stopped_on": "2026-11-28",
+        "rule": "Terms of Use restrict content to personal non-commercial use; no database reuse permission.",
+        "replacement": None, "gap": "New notices require a permitted county, court or trustee source.",
+    }
+STOPPED["knoxville_poh:assessor"] = {
+    "label": "Knox Trustee API", "host": "knox-tn.mygovonline.com", "stopped_on": "2026-11-28",
+    "rule": "Published robots exclusion recorded by the source audit.",
+    "replacement": None, "gap": "Current Knox property values need a permitted source.",
+}
+
+
+def blocked_url(url: str) -> bool:
+    from urllib.parse import urlsplit
+    host = (urlsplit(url).hostname or "").lower().removeprefix("www.")
+    return host in {"tnpublicnotice.com", "knox-tn.mygovonline.com"}
+
+
+def stop_result(source: str) -> Dict[str, Any]:
+    rule = stopped(source)
+    return {"status": "source_stopped", "fetched": 0, "staged": 0, "notes": rule["gap"] if rule else "Source access stopped"}
+
+
 def stopped(source: Any, part: Optional[str] = None) -> Optional[Dict[str, Any]]:
     """The stop record for a source (or one part of it), or None while it is read."""
     key = f"{source}:{part}" if part else str(source or "")

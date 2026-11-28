@@ -17,7 +17,7 @@ from __future__ import annotations
 import html
 import re
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from io import BytesIO
 from typing import Dict, List, Optional
 from urllib.parse import urljoin
@@ -276,7 +276,7 @@ class JohnsonCityBdsrBot(BotBase):
             following = agenda[item.end():].lstrip().splitlines()
             hearing = HEARING_RX.fullmatch(following[0].strip()) if following else None
             section = sections.get((case, address_key(item["address"])), "")
-            evidence = dict(case_number=case, meeting_id=packet.meeting_id, meeting_date=packet.meeting_date,
+            evidence = dict(checked_on=datetime.now(timezone.utc).date().isoformat(), case_number=case, meeting_id=packet.meeting_id, meeting_date=packet.meeting_date,
                             meeting_on=meeting_on, title=packet.title, address=address,
                             hearing=hearing[0] if hearing else None, stage="hearing_listed",
                             opened_on=self._extract_case_opened(section), violations=self._extract_violations(section),

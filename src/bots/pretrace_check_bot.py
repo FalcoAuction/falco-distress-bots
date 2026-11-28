@@ -37,7 +37,6 @@ from collections import Counter
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
-from urllib.parse import quote
 
 from ._base import BotBase, _supabase
 from ._pilot_review import ROUTES, _owner_parts, rekey
@@ -45,7 +44,7 @@ from ._pretrace_check import KEY, QUEUES, check_all, without_run_flags
 
 TABLE = "homeowner_requests_staging"
 CRM = "https://falco.llc/crm/leads/"
-ROW_FIELDS = ("id,bot_source,county,staging_status,rejection_reason,pipeline_lead_key,full_name,owner_name_records,"
+ROW_FIELDS = ("id,bot_source,county,pretrace_generation,staging_status,rejection_reason,pipeline_lead_key,full_name,owner_name_records,"
               "property_address,phone,email,source_url,trustee_sale_date,property_value,property_value_source,"
               "property_value_as_of,raw_payload,phone_metadata")
 WRITE_ENV = "PRETRACE_CHECK_WRITE"
@@ -73,7 +72,7 @@ def fetch_cards(client) -> List[Dict[str, Any]]:
 
 
 def collect(client, cards: List[Dict[str, Any]], facts: Optional[Dict[str, Any]] = None,
-            today: Optional[date] = None, fresh: bool = False, log=None) -> Dict[str, Any]:
+            today: Optional[date] = None, fresh: bool = False, log=None, refresh_cards: bool = False) -> Dict[str, Any]:
     """Read what the check needs for the first-trace cards and run it.
 
     cards: [{"id", "county", "pilot_review", "pipeline_lead_key"?}] for every
@@ -82,6 +81,18 @@ def collect(client, cards: List[Dict[str, Any]], facts: Optional[Dict[str, Any]]
     A table that cannot be read is reported on every row as an unknown hold.
     """
     facts = facts or {}
+    unread: List[str] = []
+    context_generation = None
+    try:
+        state = client.table("pretrace_context_state").select("generation").eq("singleton", True).limit(1).execute().data or []
+        if not state or not isinstance(state[0].get("generation"), int):
+            raise ValueError("Missing pretrace context revision")
+        context_generation = state[0]["generation"]
+    except Exception:
+        unread.append("pretrace_context_state")
+
+    if refresh_cards:
+        cards = fetch_cards(client)
     first = [c for c in cards if isinstance(c.get("pilot_review"), dict) and c["pilot_review"].get("route") == "first_trace_review"]
     rows: List[Dict[str, Any]] = []
     for chunk in _chunks([c["id"] for c in first], 40):
@@ -99,7 +110,6 @@ def collect(client, cards: List[Dict[str, Any]], facts: Optional[Dict[str, Any]]
             others[c["id"]] = {"owner_parts": parts, "slug": c.get("pipeline_lead_key")}
     slug_of = {r["id"]: r.get("pipeline_lead_key") for r in rows}
     slug_of.update({rid: o["slug"] for rid, o in others.items()})
-    unread: List[str] = []
 
     def read(table: str, cols: str, key: str, values: List[str]) -> List[Dict[str, Any]]:
         out: List[Dict[str, Any]] = []
@@ -133,21 +143,20 @@ def collect(client, cards: List[Dict[str, Any]], facts: Optional[Dict[str, Any]]
 
     contexts: Dict[str, Dict[str, Any]] = {}
     for rid, slug in slug_of.items():
-        ctx = {"workflow": workflow.get(slug), "activities": sorted(activities.get(slug, []), key=lambda a: str(a.get("occurred_at"))),
+        ctx = {"context_generation": context_generation, "workflow": workflow.get(slug), "activities": sorted(activities.get(slug, []), key=lambda a: str(a.get("occurred_at"))),
                "sms": sms.get(slug), "live": live.get(slug), "suppressed_emails": suppressed, "unread": sorted(set(unread)),
                "facts": facts.get(rid) or {}}
         if rid in others:
             ctx["owner_parts"] = others[rid]["owner_parts"]
         contexts[rid] = ctx
     results = check_all(rows, contexts, cards, today, CRM, fresh)
-    return {"results": results, "rows": rows, "unread": sorted(set(unread))}
+    return {"results": results, "rows": rows, "cards": cards, "unread": sorted(set(unread))}
 
 
 def write_results(client, rows: List[Dict[str, Any]], results: Dict[str, Dict[str, Any]], log=None) -> Dict[str, List[str]]:
-    """Store each changed result at raw_payload.pretrace_check. The row is read
-    again first and the write is refused unless it still carries the same
-    first-trace card, so a card that moved (or a manual card written since) is
-    left alone and checked again on the next run."""
+    """Store changed results through an atomic database snapshot comparison.
+    A changed row or CRM context revision refuses the write and is checked
+    again on the next run. Large snapshots remain guarded in the RPC body."""
     out: Dict[str, List[str]] = {"written": [], "unchanged": [], "conflict": [], "failed": []}
     for row in rows:
         sid = row["id"]
@@ -155,23 +164,19 @@ def write_results(client, rows: List[Dict[str, Any]], results: Dict[str, Dict[st
         if not result:
             continue
         try:
-            cur = client.table(TABLE).select("id,raw_payload").eq("id", sid).limit(1).execute().data or []
-            raw = cur[0].get("raw_payload") if cur else None
-            card = raw.get("pilot_review") if isinstance(raw, dict) else None
-            reviewed = (row["raw_payload"].get("pilot_review") or {}).get("reviewed_at")
-            if not isinstance(card, dict) or card.get("route") != "first_trace_review" or card.get("reviewed_at") != reviewed:
-                out["conflict"].append(sid)
-                continue
-            if raw.get(KEY) == result:
+            if (row.get("raw_payload") or {}).get(KEY) == result:
                 out["unchanged"].append(sid)
                 continue
-            update = (client.table(TABLE).update({"raw_payload": {**raw, KEY: result}}).eq("id", sid)
-                      .eq("raw_payload->pilot_review->>route", "first_trace_review"))
-            update = update.eq("raw_payload->pilot_review->>reviewed_at", reviewed) if reviewed else update
-            encoded = json.dumps(raw, separators=(",", ":"))
-            if len(quote(encoded, safe="")) <= 6000:   # full compare-and-swap when it fits in the request
-                update = update.eq("raw_payload", encoded)
-            out["written" if update.execute().data else "conflict"].append(sid)
+            expected = {k: v for k, v in row.items() if not k.startswith("__")}
+            # Body-based atomic compare-and-set, including phone/status/value.
+            # Never drop a guard because a large JSON object exceeds a URL limit.
+            expected.setdefault("phone_metadata", None)
+            expected.setdefault("staging_status", None)
+            written = client.rpc("write_pretrace_check", {
+                "p_id": sid, "p_expected": expected, "p_result": result,
+            }).execute().data
+            out["written" if written else "conflict"].append(sid)
+
         except Exception as exc:
             out["failed"].append(sid)
             if log:
@@ -205,7 +210,7 @@ class PretraceCheckBot(BotBase):
             self._report_health(status="running", started_at=started, finished_at=None, **health)
         error, got, written = None, {"results": {}, "rows": [], "unread": []}, {}
         try:
-            got = collect(client, fetch_cards(client), facts, fresh=fresh, log=self.logger)
+            got = collect(client, [], facts, fresh=fresh, log=self.logger, refresh_cards=True)
             if write:
                 written = write_results(client, got["rows"], got["results"], self.logger)
         except Exception as exc:
