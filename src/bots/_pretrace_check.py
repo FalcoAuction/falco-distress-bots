@@ -425,7 +425,7 @@ def material_facts(card: Dict[str, Any], row: Dict[str, Any], ctx: Dict[str, Any
         "route": card.get("route"), "lane": card.get("lane"), "event_status": _d(card.get("event")).get("status"),
         "owner": {"card": sorted(str(n) for n in card.get("owner_names") or []), "decider": dec.get("name"),
                   "verified": bool(dec.get("verified")), "signer": dec.get("signer_tier") or dec.get("signer_verified"),
-                  "county": sorted({(r["owner"], _parcel_norm(card.get("county"), r["parcel"])) for r in county_records(row)}),
+                  "county": [list(pair) for pair in sorted({(r["owner"], _parcel_norm(card.get("county"), r["parcel"])) for r in county_records(row)})],
                   "parties": sorted({p["name"] for p in other_named_parties(row, facts)})},
         "parcel": card.get("property_key") or ast.get("parcel") or ast.get("address"),
         "value": [eco.get("value"), eco.get("value_basis"), row.get("property_value"), row.get("property_value_source"), row.get("property_value_as_of")],
@@ -681,7 +681,7 @@ def check_row(row: Dict[str, Any], ctx: Optional[Dict[str, Any]] = None, today: 
 
 def without_run_flags(result: Any) -> Dict[str, Any]:
     """The result as stored: the carried_forward flag belongs to one run."""
-    return {k: v for k, v in _d(result).items() if k != "carried_forward"}
+    return json.loads(json.dumps({k: v for k, v in _d(result).items() if k != "carried_forward"}, default=str))
 
 
 def link_groups(rows: List[Dict[str, Any]], all_cards: Iterable[Dict[str, Any]], crm: str = "") -> Dict[str, List[Dict[str, Any]]]:
