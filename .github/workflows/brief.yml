@@ -1,0 +1,50 @@
+name: Falco Morning Brief
+
+# One short plain-text email a day about the pilot worklist
+# (src.bots.morning_brief). Plain code, no model call, a handful of light
+# database reads. Never fails the job: a brief that cannot be built is
+# itself a two-line email.
+
+on:
+  workflow_dispatch:
+  schedule:
+    # 12:30 UTC = 6:30 am Central standard time. GitHub cron is UTC only,
+    # so during daylight time (mid March to early November) this lands at
+    # 7:30 am Central. Scheduled runs can also start some minutes late.
+    - cron: "30 12 * * *"
+
+concurrency:
+  group: falco-morning-brief
+  cancel-in-progress: false
+
+jobs:
+  brief:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      # Without the key the brief is printed to the log and nothing is sent.
+      RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+      # Optional; defaults to falco@falco.llc (src.bots._alert).
+      FALCO_ALERT_TO: ${{ secrets.FALCO_ALERT_TO }}
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies
+        # Same requirements as the daily pipeline, without the browser
+        # binaries: the brief makes no outside requests but the database
+        # and the email API.
+        run: pip install -r requirements.txt
+
+      - name: Send the morning brief
+        run: python -m src.bots.morning_brief

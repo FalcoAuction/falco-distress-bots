@@ -2,7 +2,7 @@
 
 Implements the PostgREST pieces the bots use: select lists with aliases and
 JSON paths ("alias:raw_payload->key->>field"), eq / neq / in_ / is_ / not_.is_
-/ gt / gte, order by one column, range and limit, update with filters, and
+/ gt / gte / lte, select(count="exact"), order by one column, range and limit, update with filters, and
 rpc("apply_staging_enrichment"). Every executed read is recorded in
 `client.reads` as {"table", "select", "filters", "rows", "ids"} so a test can
 assert what a bot asked for.
@@ -41,8 +41,9 @@ def project(row, select):
 
 
 class _Result:
-    def __init__(self, data):
+    def __init__(self, data, count=None):
         self.data = data
+        self.count = count
 
 
 class _Not:
@@ -67,8 +68,9 @@ class Query:
         self.tests.append(test)
         return self
 
-    def select(self, columns="*", **_):
+    def select(self, columns="*", count=None, **_):
         self.select_text = columns
+        self.count = count
         return self
 
     def update(self, patch):
@@ -106,6 +108,9 @@ class Query:
     def gte(self, column, value):
         return self._add(("gte", column, value), lambda r: _path(r, column) is not None and _path(r, column) >= value)
 
+    def lte(self, column, value):
+        return self._add(("lte", column, value), lambda r: _path(r, column) is not None and _path(r, column) <= value)
+
     def filter(self, column, op, value):
         assert op == "eq"
         return self._add(("filter.eq", column, value),
@@ -133,6 +138,7 @@ class Query:
             return _Result([copy.deepcopy(r) for r in rows])
         if self.select_text is None:
             return _Result([])
+        total = len(rows) if getattr(self, "count", None) == "exact" else None
         if self.order_by:
             rows.sort(key=lambda r: (_path(r, self.order_by) is None, _path(r, self.order_by)), reverse=self.desc)
         if self.window:
@@ -141,7 +147,7 @@ class Query:
         self.client.reads.append({"table": self.table, "select": self.select_text,
                                   "filters": list(self.filters), "rows": len(rows),
                                   "ids": [r.get("id") for r in rows]})
-        return _Result([project(r, self.select_text) for r in rows])
+        return _Result([project(r, self.select_text) for r in rows], total)
 
 
 class _Rpc:
