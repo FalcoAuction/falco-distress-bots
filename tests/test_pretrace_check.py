@@ -469,3 +469,11 @@ class ListingGateTests(unittest.TestCase):
             result = pc.check_row(row(), {"facts": {"listing": listing}}, TODAY)
             self.assertEqual(result["queue"], pc.VERIFY)
             self.assertIn("listing_unverified", result["codes"])
+
+
+class StoredJsonReplayTests(unittest.TestCase):
+    def test_recomputed_tuple_material_matches_database_json(self):
+        from src.bots._pretrace_check import without_run_flags
+        calculated = {"material": {"owner": {"county": [("Owner", "parcel")]}}, "carried_forward": False}
+        stored = {"material": {"owner": {"county": [["Owner", "parcel"]]}}}
+        self.assertEqual(without_run_flags(calculated), stored)
