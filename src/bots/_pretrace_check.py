@@ -38,18 +38,17 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from difflib import SequenceMatcher
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from ._pilot_review import _ENTITY, _owner_parts, property_key, rekey, runway_days
 
-VERSION = "pretrace-check-1"
+VERSION = "pretrace-check-2"
 KEY = "pretrace_check"
 
-# Fewer days than this to a sale is not enough to reach a signed auction
-# contract (first contact, meeting, title look, signature). No earlier rule
-# existed in the code; lien_check only marks a sale "tight".
+# Inside this planning window, require an expedited feasibility check.
+# This is not proof that a transaction is impossible.
 MIN_RUNWAY_DAYS = 10
 # Every row whose deadline is this close is re-evaluated on every run.
 URGENT_RECHECK_DAYS = 14
@@ -421,6 +420,7 @@ def material_facts(card: Dict[str, Any], row: Dict[str, Any], ctx: Dict[str, Any
     eco, dec, ast = _d(card.get("economics")), _d(card.get("decider")), _d(card.get("asset"))
     facts = _d(ctx.get("facts"))
     return {
+        "context_generation": ctx.get("context_generation"),
         "deadline": eco.get("deadline"),
         "route": card.get("route"), "lane": card.get("lane"), "event_status": _d(card.get("event")).get("status"),
         "owner": {"card": sorted(str(n) for n in card.get("owner_names") or []), "decider": dec.get("name"),
@@ -428,7 +428,8 @@ def material_facts(card: Dict[str, Any], row: Dict[str, Any], ctx: Dict[str, Any
                   "county": sorted({(r["owner"], _parcel_norm(card.get("county"), r["parcel"])) for r in county_records(row)}),
                   "parties": sorted({p["name"] for p in other_named_parties(row, facts)})},
         "parcel": card.get("property_key") or ast.get("parcel") or ast.get("address"),
-        "value": [eco.get("value"), eco.get("value_basis")],
+        "value": [eco.get("value"), eco.get("value_basis"), row.get("property_value"), row.get("property_value_source"), row.get("property_value_as_of")],
+        "money": money_fields(card, row, facts),
         "hold": {"own": sorted((h["kind"], h["text"]) for h in row_holds(row, ctx)),
                  "group": sorted((h["kind"], h["text"], h.get("id") or "") for h in ctx.get("group_holds") or []),
                  "siblings": sorted((s.get("id") or "", s.get("route") or "") for s in ctx.get("siblings") or []),
@@ -455,7 +456,7 @@ def check_row(row: Dict[str, Any], ctx: Optional[Dict[str, Any]] = None, today: 
     result is returned untouched apart from that flag.
     """
     ctx = ctx or {}
-    today = today or date.today()
+    today = today or datetime.now(timezone.utc).date()
     raw = _d(row.get("raw_payload"))
     card = rekey(_d(raw.get("pilot_review")), row.get("county"))
     facts = _d(ctx.get("facts"))
@@ -471,13 +472,17 @@ def check_row(row: Dict[str, Any], ctx: Optional[Dict[str, Any]] = None, today: 
     prev = _d(previous)
     urgent = days_left is not None and days_left <= URGENT_RECHECK_DAYS
     due = bool(prev.get("recheck_on")) and today.isoformat() >= prev["recheck_on"]
-    if prev and prev.get("version") == VERSION and prev.get("fingerprint") == fp and not urgent and not due:
+    if prev and prev.get("version") == VERSION and prev.get("fingerprint") == fp and prev.get("review_snapshot") == raw.get("pilot_review") and not urgent and not due:
         return {**prev, "carried_forward": True}
 
     findings: List[Dict[str, Any]] = []
-    recheck: List[date] = []
+    recheck: List[date] = [today + timedelta(days=1)]
     if days_left is not None and days_left > URGENT_RECHECK_DAYS:
         recheck.append(date.fromisoformat(deadline) - timedelta(days=URGENT_RECHECK_DAYS))
+
+    from ._source_access import blocked_url
+    if blocked_url(str(_d(ev.get("source")).get("url") or "")):
+        findings.append(_finding(VERIFY, "source_stopped", "The event rests on a stopped source. Confirm it through a permitted independent source.", "Current event confirmation", RECORD_CHECK, "Use a county, court or trustee record tied to this parcel."))
 
     # 0. The card itself.
     if card.get("route") != "first_trace_review":
@@ -520,8 +525,8 @@ def check_row(row: Dict[str, Any], ctx: Optional[Dict[str, Any]] = None, today: 
         findings.append(_finding(REMOVE, "deadline_passed", f"The {eco.get('deadline_kind') or 'deadline'} of {deadline} passed {-days_left} day(s) ago. "
                                  "If the sale was postponed the lane review will card the new date."))
     elif days_left is not None and days_left < MIN_RUNWAY_DAYS:
-        findings.append(_finding(REMOVE, "runway_too_short", f"{days_left} day(s) left before {deadline}, under the {MIN_RUNWAY_DAYS}-day minimum to reach "
-                                 "a signed auction contract. It comes back if the date is postponed."))
+        findings.append(_finding(VERIFY, "runway_too_short", f"{days_left} day(s) left before {deadline}, inside the {MIN_RUNWAY_DAYS}-day planning window. "
+                                 "Confirm an expedited disposition is feasible before spending.", "Feasible time to engage and close", SIGNER_TALK, "Confirm the deadline and execution capacity with the owner and auction partner."))
     max_age = DATE_CONFIRM_MAX_AGE_DAYS if deadline else EVENT_CHECK_MAX_AGE_DAYS
     age = _age(checked, today)
     what = f"the {deadline} date" if deadline else "the event"
@@ -639,6 +644,11 @@ def check_row(row: Dict[str, Any], ctx: Optional[Dict[str, Any]] = None, today: 
         findings.append(_finding(VERIFY, "value_missing", "No sourced value is on the card.", "A sourced value for the exact parcel.", PAID_LOOKUP,
                                  "The free county sources have no value for this parcel; a paid property report would give one."))
 
+    listing_day = _day(listing.get("date"))
+    if l_status not in ("none", "not_listed") or not listing.get("source") or not listing_day or not (today - timedelta(days=7)).isoformat() <= listing_day <= today.isoformat():
+        if l_status not in ("active", "pending", "under_contract", "sold"):
+            findings.append(_finding(VERIFY, "listing_unverified", "Listing or contract status has no current sourced confirmation.", LISTING_FACT, RECORD_CHECK, LISTING_HOW))
+
     # 6. One queue, one reason, one fact.
     findings.sort(key=lambda f: -_RANK[f["queue"]])
     if findings:
@@ -648,11 +658,11 @@ def check_row(row: Dict[str, Any], ctx: Optional[Dict[str, Any]] = None, today: 
         queue = TRACE
         reason = (f"{'Deadline ' + deadline + ', ' + str(days_left) + ' days left' if deadline else 'No dated deadline'}; "
                   f"confirmed {checked} from {src_name}; the county record still names the card's owner for this parcel; no contact or workflow hold.")
-        fact, by, how = LISTING_FACT, SIGNER_TALK, LISTING_HOW
+        fact, by, how = "Current payoff and seller willingness remain unverified.", SIGNER_TALK, "Ask whether the owner wants to sell; obtain an authorized current payoff before estimating net proceeds."
     result = {
         "version": VERSION, "checked_on": today.isoformat(), "queue": queue, "queue_label": QUEUE_LABEL[queue],
         "reason": reason, "fact_to_verify": fact, "resolve_by": by, "resolve_how": how,
-        "fact_kind": FACT_KIND.get(findings[0]["code"], findings[0]["code"]) if findings else "Listing or contract status not checked",
+        "fact_kind": FACT_KIND.get(findings[0]["code"], findings[0]["code"]) if findings else "Payoff and willingness not verified",
         "lane": card.get("lane"), "deadline": deadline, "days_left": days_left,
         "date_confirmed_on": checked, "date_source": _src_text(ev_src),
         "owner_record_date": owner_date, "listing_status": listing_status,
@@ -662,6 +672,8 @@ def check_row(row: Dict[str, Any], ctx: Optional[Dict[str, Any]] = None, today: 
         "other_findings": [{"queue": f["queue"], "code": f["code"], "reason": f["reason"]} for f in findings[1:]],
         "codes": [f["code"] for f in findings],
         "material": material, "fingerprint": fp,
+        "review_snapshot": json.loads(json.dumps(raw.get("pilot_review"), default=str)),
+        "context_generation": ctx.get("context_generation"),
         "recheck_on": min(recheck).isoformat() if recheck else None,
     }
     return result
@@ -711,7 +723,7 @@ def check_all(rows: List[Dict[str, Any]], contexts: Optional[Dict[str, Dict[str,
     """Check every first-trace row. contexts maps a staging id to its CRM reads
     (see check_row). Holds found on any record of an owner are applied to every
     row of that owner, across lanes. Returns {staging id: result}."""
-    today = today or date.today()
+    today = today or datetime.now(timezone.utc).date()
     contexts = {k: dict(v) for k, v in (contexts or {}).items()}
     siblings = link_groups(rows, all_cards if all_cards is not None else
                            [{"id": r.get("id"), "county": r.get("county"), "pilot_review": _d(r.get("raw_payload")).get("pilot_review")} for r in rows], crm)

@@ -38,7 +38,7 @@ class BrockScottRepeatTests(unittest.TestCase):
 
     def test_rescheduled_date_on_both_tables_with_exact_guards(self):
         staging, live = self.repeat()
-        staging.select.return_value.in_.assert_any_call("staging_status", ["pending", "promoted"])
+        # Dedupe now reads all statuses so rejected/manual copies cannot be recreated.
         for table in (staging, live):
             change = table.update.call_args.args[0]
             self.assertEqual(change["trustee_sale_date"], "2026-12-15")

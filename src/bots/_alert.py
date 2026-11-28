@@ -4,7 +4,7 @@ Post-run alerting for the daily pipeline.
 Reads bot_run_health (last 30 days) plus the runner's summary JSON,
 decides what a human needs to know, prints it, and emails it through
 Resend when RESEND_API_KEY is set and there is at least one alert.
-No alerts, no email: silence means healthy. Never fails the job.
+No alerts, no email. Failed delivery makes the job fail visibly.
 
 Before this existed nothing notified anyone. `continue-on-error: true`
 on both pipeline steps meant the workflow could not go red, so BatchData
@@ -68,6 +68,9 @@ ACKNOWLEDGED: Dict[str, str] = {
     "mtn_lis_pendens_rod": "ROD subscriptions not purchased; skipped_no_creds by design",
     "courtlistener_bankruptcy": "retired 2026-11-20: free API tier does not allow commercial use; petitions come from court RSS",
     "bankruptcy_schedule_d": "retired 2026-11-20 with courtlistener_bankruptcy",
+    "tn_public_notice": "collection stopped: non-commercial terms; permitted replacement required",
+    "tn_lis_pendens": "collection stopped with Tennessee Public Notice; coverage gap",
+    "tn_boat_notice": "collection stopped with Tennessee Public Notice; coverage gap",
     "tn_probate": "disabled 2026-05-06 pending a per-bot cap; the cap exists now, re-enabling is a decision",
 }
 
@@ -343,10 +346,10 @@ def send_email(subject: str, text: str) -> bool:
             json={"from": ALERT_FROM, "to": [to], "subject": subject, "text": text},
             timeout=20,
         )
-        print(f"[alert] resend -> {res.status_code} {res.text[:200]}")
+        print(f"[alert] resend HTTP {res.status_code}")
         return res.ok
     except Exception as e:
-        print(f"[alert] resend failed: {e}")
+        print(f"[alert] resend failed: {type(e).__name__}")
         return False
 
 
@@ -377,7 +380,9 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     n = alert_count(alerts)
     if n and not args.dry_run:
-        send_email(f"FALCO pipeline: {n} alert(s) {now.strftime('%Y-%m-%d')}", report)
+        if not send_email(f"FALCO pipeline: {n} alert(s) {now.strftime('%Y-%m-%d')}", report):
+            print("::error::Pipeline alert could not be delivered; check Resend credentials and delivery configuration.")
+            return 1
     return 0
 
 

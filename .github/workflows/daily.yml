@@ -177,6 +177,13 @@ jobs:
             data/comptroller/refresh_state.json
           key: ${{ steps.comptroller_cache.outputs.cache-primary-key }}
 
+      - name: Restore bounded candidate cursors
+        uses: actions/cache/restore@v4
+        with:
+          path: data/candidate_cursors
+          key: candidate-cursors-${{ github.run_id }}
+          restore-keys: candidate-cursors-
+
       - name: Run staging scrapers (-> homeowner_requests_staging)
         # Exits non-zero only when a critical bot (auto_promoter and the
         # chain feeding it) did not complete. Ordinary scraper failures
@@ -184,6 +191,13 @@ jobs:
         # step is deliberately NOT continue-on-error: a green check on a
         # run where the promoter never fired was the whole problem.
         run: python -m src.bots._run_new
+
+      - name: Save bounded candidate cursors
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: data/candidate_cursors
+          key: candidate-cursors-${{ github.run_id }}
 
       - name: Upload run status artifacts
         if: always()
@@ -196,6 +210,7 @@ jobs:
             out/reports/latest_run_status.json
             out/reports/latest_run_summary.json
             out/reports/conversion_lane.json
+            out/reports/candidate_reads.jsonl
           if-no-files-found: ignore
           retention-days: 30
 

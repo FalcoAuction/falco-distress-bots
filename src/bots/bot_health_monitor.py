@@ -49,7 +49,6 @@ EXPECTED_BOTS = {
     # About five a business day; a silent week means the index changed.
     "shelby_substitute_trustee": {"max_silent_days": 7,  "min_total": 0},
     "fl_pinellas_clerk":         {"max_silent_days": 7,  "min_total": 0},
-    "tn_public_notice":          {"max_silent_days": 30, "min_total": 0},
     "hamilton_county_herald":    {"max_silent_days": 30, "min_total": 0},
     "knoxville_poh":             {"max_silent_days": 30, "min_total": 0},
     "johnson_city_bdsr":         {"max_silent_days": 30, "min_total": 0},

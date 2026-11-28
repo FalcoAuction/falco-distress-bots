@@ -94,20 +94,13 @@ class DavidsonParcelsBot(BotBase):
         return []
 
     def _candidates(self, client) -> List[Dict[str, Any]]:
+        from ._slim_read import bounded_candidates
         cutoff = (datetime.now(timezone.utc) - timedelta(days=RETRY_DAYS)).isoformat()
-        out, after = [], "00000000-0000-0000-0000-000000000000"
-        while True:
-            page = (client.table("homeowner_requests_staging").select("id,property_address,phone_metadata->metro_parcel_checked")
-                    .gt("id", after).ilike("county", "davidson%").is_("property_value", "null")
-                    .not_.is_("property_address", "null").neq("staging_status", "rejected")
-                    .order("id").limit(PAGE).execute().data) or []
-            if not page:
-                break
-            after = page[-1]["id"]
-            out.extend(r for r in page if not r.get("metro_parcel_checked") or r["metro_parcel_checked"] < cutoff)
-            if len(page) < PAGE:
-                break
-        return out
+        return bounded_candidates(client, "homeowner_requests_staging",
+            "id,county,property_address,property_value,staging_status,metro_parcel_checked:phone_metadata->>metro_parcel_checked",
+            lambda r: str(r.get("county") or "").lower().startswith("davidson") and r.get("property_value") is None
+                and bool(r.get("property_address")) and (not r.get("metro_parcel_checked") or r["metro_parcel_checked"] < cutoff),
+            name=self.name, max_rows=200)
 
     def run(self) -> Dict[str, Any]:
         started = datetime.now(timezone.utc)

@@ -296,6 +296,9 @@ class BotBase:
         """Polite fetch — throttles per-host, follows retry policy on
         the session, returns None on permanent failure (logged)."""
         from urllib.parse import urlparse
+        from ._source_access import blocked_url
+        if blocked_url(url):
+            raise RuntimeError("source_stopped: collection prohibited by source access policy")
         host = urlparse(url).netloc
         last = self._last_request_at.get(host, 0)
         elapsed = time.time() - last
@@ -328,6 +331,9 @@ class BotBase:
         logged to bot_run_health so a single bot crash doesn't kill the
         whole pipeline.
         """
+        from ._source_access import stopped, stop_result
+        if stopped(self.name):
+            return stop_result(self.name)
         started_at = datetime.now(timezone.utc)
         self._report_health(
             status="running",
@@ -516,7 +522,7 @@ class BotBase:
                 if direct_list:
                     columns += ",property_address,county,trustee_sale_date"
 
-                staging_columns = columns + ",staging_status" if direct_list else columns
+                staging_columns = columns + ",staging_status"
                 if self.name == source == "memphis_daily_news":
                     staging_columns += (",county,property_address,trustee_sale_date,tdn:raw_payload->structured->>tdn_no,"
                                         "loan:raw_payload->structured->>instrument_no,"
@@ -532,10 +538,6 @@ class BotBase:
                         .eq("bot_source", source)
                         .in_("pipeline_lead_key", keys)
                     )
-                    if direct_list:
-                        lookup = lookup.in_("staging_status", ["pending", "promoted"])
-                    else:
-                        lookup = lookup.eq("staging_status", "pending")
                     pending = {}
                     for record in lookup.execute().data or []:
                         pending.setdefault(record["pipeline_lead_key"], []).append(record)
@@ -551,7 +553,11 @@ class BotBase:
                             .select(columns + ",sale_date_last_seen_at" if direct_list else columns)
                             .eq("source", "bot").in_("pipeline_lead_key", keys).execute().data or [])
 
-                blocked = set()
+                # Terminal/manual copies win. Reopening updates the existing row.
+                protected = {key for key, records in pending.items()
+                           if any(r.get("staging_status", "pending") not in ({"pending", "promoted"} if direct_list else {"pending"}) for r in records)}
+                blocked = {key for key, records in pending.items()
+                           if any(r.get("staging_status", "pending") not in {"pending", "verified", "promoted"} for r in records)}
                 if direct_list:
                     # The site sync also consumes staging dates. A collision or a
                     # manual decision on either copy must protect both copies.
@@ -568,7 +574,7 @@ class BotBase:
 
                 new_rows = []
                 for lead in chunk:
-                    if lead.pipeline_lead_key in blocked:
+                    if lead.pipeline_lead_key in blocked or lead.pipeline_lead_key in protected:
                         dupes += 1
                         continue
                     hit = pending.get(lead.pipeline_lead_key)
@@ -581,16 +587,18 @@ class BotBase:
 
                 if new_rows:
                     try:
-                        client.table("homeowner_requests_staging").insert(new_rows).execute()
-                        staged += len(new_rows)
+                        inserted = client.table("homeowner_requests_staging").insert(new_rows).execute().data or []
+                        staged += len(inserted)
+                        dupes += len(new_rows) - len(inserted)
                     except Exception as e:
                         # One bad row fails the whole batch insert. Fall
                         # back to per-row so the other 199 still land.
                         self.logger.warning(f"batch insert of {len(new_rows)} failed ({e}); retrying per-row")
                         for row in new_rows:
                             try:
-                                client.table("homeowner_requests_staging").insert(row).execute()
-                                staged += 1
+                                inserted = client.table("homeowner_requests_staging").insert(row).execute().data or []
+                                staged += len(inserted)
+                                dupes += 1 - len(inserted)
                             except Exception as e2:
                                 self.logger.warning(f"staging insert failed for {row.get('pipeline_lead_key')}: {e2}")
 

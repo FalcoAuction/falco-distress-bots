@@ -53,16 +53,18 @@ def row(rid="a", owner="STROUD GENEVA W", parcel="028042  00020", lane="pre_fore
 
 
 def check(r, ctx=None, today=TODAY, **kw):
-    return pc.check_row(r, ctx or {}, today, **kw)
+    ctx = copy.deepcopy(ctx or {})
+    ctx.setdefault("facts", {}).setdefault("listing", {"status": "not_listed", "source": "Synthetic listing verification", "date": today.isoformat()})
+    return pc.check_row(r, ctx, today, **kw)
 
 
 class DeadlineTests(unittest.TestCase):
-    def test_clean_row_is_trace_now_and_states_the_listing_gap(self):
+    def test_clean_row_needs_sourced_listing_check_and_still_labels_payoff(self):
         x = check(row())
         self.assertEqual(x["queue"], pc.TRACE)
         self.assertEqual(x["days_left"], 24)
-        self.assertEqual(x["listing_status"], "Listing not checked")
-        self.assertIn("not checked", x["fact_to_verify"])
+        self.assertIn("Synthetic listing verification", x["listing_status"])
+        self.assertIn("payoff", x["fact_to_verify"])
         self.assertEqual(x["resolve_by"], pc.SIGNER_TALK)
         self.assertEqual(x["date_confirmed_on"], "2026-11-23")
         self.assertIn("Trustee sale list", x["date_source"])
@@ -74,8 +76,8 @@ class DeadlineTests(unittest.TestCase):
     def test_deadline_inside_minimum_runway_is_not_trace_now(self):
         self.assertEqual(pc.MIN_RUNWAY_DAYS, 10)
         short = check(row(deadline="2026-12-03"))             # 9 days
-        self.assertEqual((short["queue"], short["codes"][0]), (pc.REMOVE, "runway_too_short"))
-        self.assertIn("10-day minimum", short["reason"])
+        self.assertEqual((short["queue"], short["codes"][0]), (pc.VERIFY, "runway_too_short"))
+        self.assertIn("10-day planning window", short["reason"])
         self.assertEqual(check(row(deadline="2026-12-04"))["queue"], pc.TRACE)   # exactly 10 days
 
     def test_stale_date_source_is_verify_first(self):
@@ -177,8 +179,8 @@ class HoldTests(unittest.TestCase):
         a = row("a")
         b = row("b", lane="tax", parcel="099001  00007", by="tax_bot")
         res = pc.check_all([a, b], {"b": {"workflow": {"status": "rpc_made"}}}, today=TODAY)
-        self.assertEqual(res["b"]["codes"], ["workflow_hold"])
-        self.assertEqual((res["a"]["queue"], res["a"]["codes"]), (pc.VERIFY, ["workflow_hold"]))
+        self.assertEqual(res["b"]["codes"], ["workflow_hold", "listing_unverified"])
+        self.assertEqual((res["a"]["queue"], res["a"]["codes"]), (pc.VERIFY, ["workflow_hold", "listing_unverified"]))
         self.assertIn("another record of this owner", res["a"]["reason"])
         self.assertEqual(res["a"]["also_on"], ["tax: first trace review (other property)"])
 
@@ -195,10 +197,10 @@ class HoldTests(unittest.TestCase):
         gone = row("g", owner="SOMEONE ELSE", lane="tax", route="removed", by="tax_bot")
         cards = [{"id": r["id"], "county": r["county"], "pilot_review": r["raw_payload"]["pilot_review"]} for r in (a, gone)]
         x = pc.check_all([a], {}, cards, TODAY)["a"]
-        self.assertEqual((x["queue"], x["codes"]), (pc.VERIFY, ["sibling_card_removed"]))
+        self.assertEqual((x["queue"], x["codes"]), (pc.VERIFY, ["sibling_card_removed", "listing_unverified"]))
         # removed only because it repeats this record: not evidence against the property
         cards[1]["pilot_review"] = {**cards[1]["pilot_review"], "route_reason": "Duplicate of the sale notice record for the same loan."}
-        self.assertEqual(pc.check_all([a], {}, cards, TODAY)["a"]["queue"], pc.TRACE)
+        self.assertEqual(pc.check_all([a], {}, cards, TODAY)["a"]["queue"], pc.VERIFY)
 
     def test_every_suit_party_missing_from_the_card_is_named_once(self):
         r = row(owner="PAYNE JAMES A & BERNICE", lane="tax", deadline="2027-04-13")
@@ -250,7 +252,7 @@ class StoredResultTests(unittest.TestCase):
 
     def test_unchanged_row_is_not_re_evaluated(self):
         r = self.stored()
-        x = check(r, today=date(2026, 11, 25))
+        x = check(r, today=date(2026, 11, 24))
         self.assertTrue(x["carried_forward"])
         self.assertEqual(x["checked_on"], "2026-11-24")
         self.assertEqual(pc.without_run_flags(x), r["raw_payload"][pc.KEY])
@@ -286,8 +288,8 @@ class StoredResultTests(unittest.TestCase):
         self.assertEqual(x["checked_on"], "2026-11-25")
         # a far deadline is picked up again on the day it enters the window
         far = self.stored()
-        self.assertTrue(check(far, today=date(2026, 11, 27))["carried_forward"])     # recheck_on is 2026-11-28 (date goes stale)
-        self.assertEqual(far["raw_payload"][pc.KEY]["recheck_on"], "2026-11-28")
+        self.assertNotIn("carried_forward", check(far, today=date(2026, 11, 27)))  # daily expiry
+        self.assertEqual(far["raw_payload"][pc.KEY]["recheck_on"], "2026-11-25")
         self.assertEqual(check(far, today=date(2026, 11, 28))["codes"], ["date_source_stale"])
 
     def test_repeat_run_is_identical(self):
@@ -327,12 +329,24 @@ class _Table:
 class _Client:
     def __init__(self, db): self.db = db
     def table(self, name): return _Table(self.db, name)
+    def rpc(self, name, args):
+        assert name == "write_pretrace_check"
+        db = self.db
+        class Rpc:
+            def execute(self):
+                for row in db.get("homeowner_requests_staging", []):
+                    if row["id"] == args["p_id"] and all(row.get(k) == v for k, v in args["p_expected"].items()):
+                        row["raw_payload"][pc.KEY] = copy.deepcopy(args["p_result"])
+                        db.setdefault("writes", []).append((row["id"], {"raw_payload": copy.deepcopy(row["raw_payload"])}))
+                        return type("R", (), {"data": [row["id"]]})()
+                return type("R", (), {"data": []})()
+        return Rpc()
 
 
 class BotTests(unittest.TestCase):
     def db(self):
         rows = [row("a"), row("b", owner="REED VIDA L", parcel="D0215M D00017", deadline="2027-01-05")]
-        return {"homeowner_requests_staging": rows,
+        return {"pretrace_context_state": [{"singleton": True, "generation": 7}], "homeowner_requests_staging": rows,
                 "dialer_lead_workflow": [{"listing_slug": "slug-b", "status": "attempting_contact", "next_action": "call"}]}
 
     def cards(self, db):
@@ -342,7 +356,7 @@ class BotTests(unittest.TestCase):
     def test_collect_reads_holds_by_crm_key(self):
         db = self.db()
         got = collect(_Client(db), self.cards(db), today=TODAY)
-        self.assertEqual({k: v["queue"] for k, v in got["results"].items()}, {"a": pc.TRACE, "b": pc.VERIFY})
+        self.assertEqual({k: v["queue"] for k, v in got["results"].items()}, {"a": pc.VERIFY, "b": pc.VERIFY})
         self.assertEqual(got["unread"], [])
         self.assertNotIn("writes", db)
 
@@ -388,15 +402,15 @@ class WorklistOutputTests(unittest.TestCase):
                 row("co", bill_owner="STROUD THOMAS A & GENEVA W"),
                 row("nodate", owner="ENNIS BRYAN J", parcel="127M-A-007", lane="cre", deadline=None, county="hamilton")]
         cards = [{"id": r["id"], "county": r["county"], "pilot_review": r["raw_payload"]["pilot_review"]} for r in rows]
-        return cards, build_worklist(cards, None, TODAY, pretrace=pc.check_all(rows, {}, cards, TODAY))
+        return cards, build_worklist(cards, None, TODAY, pretrace=pc.check_all(rows, {r["id"]: {"facts": {"listing": {"status": "not_listed", "source": "Synthetic listing verification", "date": TODAY.isoformat()}}} for r in rows}, cards, TODAY))
 
     def test_three_queues_with_deadlines_first(self):
         cards, result = self.build()
         pre = result["pretrace"]
-        self.assertEqual(pre["rows_by_queue"], {pc.TRACE: 3, pc.VERIFY: 1, pc.REMOVE: 1})
-        self.assertEqual(pre["owner_groups_by_best_queue"], {pc.TRACE: 2, pc.VERIFY: 1, pc.REMOVE: 1})
+        self.assertEqual(pre["rows_by_queue"], {pc.TRACE: 3, pc.VERIFY: 2, pc.REMOVE: 0})
+        self.assertEqual(pre["owner_groups_by_best_queue"], {pc.TRACE: 2, pc.VERIFY: 2, pc.REMOVE: 0})
         self.assertEqual([r["asset"] for r in pre["deadline_first"]], ["38 N Alicia Dr"])
-        self.assertEqual(pre["deadline_first"][0]["queue"], "Remove from pursuit")
+        self.assertEqual(pre["deadline_first"][0]["queue"], "Verify one fact first")
         lookups = [r["paid_lookup"] for r in pre["queues"][pc.TRACE]]
         self.assertEqual(lookups.count("One lookup for this owner group"), 2)                 # Reed is bought once
         self.assertEqual(lookups.count("Covered by the lookup already listed for this owner group"), 1)
@@ -420,7 +434,7 @@ class WorklistOutputTests(unittest.TestCase):
             with (Path(tmp) / PRETRACE_CSV).open(encoding="utf-8") as f:
                 table = list(csv.DictReader(f))
             self.assertEqual(list(table[0]), PRETRACE_COLUMNS)
-            self.assertEqual([t["queue"] for t in table], ["Worth tracing now"] * 3 + ["Verify one fact first", "Remove from pursuit"])
+            self.assertEqual([t["queue"] for t in table], ["Worth tracing now"] * 3 + ["Verify one fact first"] * 2)
             saved = json.loads((Path(tmp) / "pilot-worklist.json").read_text(encoding="utf-8"))
             self.assertEqual(set(saved["rows"][0]), set(COLUMNS))
             try:
@@ -435,3 +449,23 @@ class WorklistOutputTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ClearanceExpiryTests(unittest.TestCase):
+    def test_next_day_and_changed_debt_force_recheck(self):
+        r = row()
+        first = check(r)
+        self.assertEqual(first["recheck_on"], "2026-11-25")
+        r["raw_payload"]["pretrace_check"] = first
+        self.assertTrue(check(r)["carried_forward"])
+        self.assertFalse(check(r, today=date(2026, 11, 25)).get("carried_forward", False))
+        r["raw_payload"]["pilot_review"]["economics"]["known_debt"] = []
+        self.assertFalse(check(r).get("carried_forward", False))
+
+
+class ListingGateTests(unittest.TestCase):
+    def test_unknown_or_stale_listing_is_not_clearance(self):
+        for listing in ({}, {"status": "not_listed", "source": "hand check", "date": "2026-10-01"}):
+            result = pc.check_row(row(), {"facts": {"listing": listing}}, TODAY)
+            self.assertEqual(result["queue"], pc.VERIFY)
+            self.assertIn("listing_unverified", result["codes"])

@@ -157,19 +157,15 @@ class ShelbyLoanValueBot(BotBase):
                 "deferred": skipped, "error": error_message, "staged": valued, "duplicates": skipped}
 
     def _candidates(self, client) -> List[Dict[str, Any]]:
-        """Shelby pre-foreclosures with an address, no value, not yet tried;
-        soonest sale first, then no-date leads."""
-        try:
-            return (client.table("homeowner_requests_staging").select("id")
-                    .ilike("county", "shelby%").in_("distress_type", list(TYPES))
-                    .is_("property_value", "null").not_.is_("property_address", "null")
-                    .is_("raw_payload->value_estimate", "null")
-                    .or_(f"trustee_sale_date.gte.{date.today().isoformat()},trustee_sale_date.is.null")
-                    .order("trustee_sale_date", desc=False, nullsfirst=False)
-                    .limit(500).execute().data) or []
-        except Exception as e:  # noqa: BLE001
-            self.logger.warning(f"candidates query failed: {e}")
-            return []
+        from ._slim_read import bounded_candidates
+        today = date.today().isoformat()
+        rows = bounded_candidates(client, "homeowner_requests_staging",
+            "id,county,distress_type,property_address,property_value,staging_status,trustee_sale_date,value_estimate:raw_payload->value_estimate",
+            lambda r: str(r.get("county") or "").lower().startswith("shelby") and r.get("distress_type") in TYPES
+                and r.get("property_value") is None and bool(r.get("property_address")) and not r.get("value_estimate")
+                and (not r.get("trustee_sale_date") or r["trustee_sale_date"] >= today),
+            name=self.name, max_rows=self.max_fetch_per_run, priority_dates=True)
+        return sorted(rows, key=lambda r: r.get("trustee_sale_date") or "9999")
 
     @staticmethod
     def _raw_payload(client, row_id: str) -> Optional[Dict[str, Any]]:

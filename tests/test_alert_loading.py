@@ -59,3 +59,18 @@ class AlertLoadingTests(unittest.TestCase):
     def test_empty_window_returns_no_rows(self):
         with patch("src.bots._alert._supabase", return_value=HistoryQuery([])):
             self.assertEqual(load_rows(), [])
+
+
+class AlertDeliveryTests(unittest.TestCase):
+    def test_failed_delivery_fails_job_but_preview_never_sends(self):
+        from src.bots import _alert
+        with patch.object(_alert, "load_rows", side_effect=RuntimeError("database unavailable")), patch.object(_alert, "load_summary", return_value=None), patch.object(_alert, "send_email", return_value=False) as send:
+            self.assertEqual(_alert.main([]), 1)
+            self.assertEqual(send.call_count, 1)
+            self.assertEqual(_alert.main(["--dry-run"]), 0)
+            self.assertEqual(send.call_count, 1)
+
+    def test_successful_delivery_returns_success(self):
+        from src.bots import _alert
+        with patch.object(_alert, "load_rows", side_effect=RuntimeError("database unavailable")), patch.object(_alert, "load_summary", return_value=None), patch.object(_alert, "send_email", return_value=True):
+            self.assertEqual(_alert.main([]), 0)

@@ -458,36 +458,17 @@ class ProbatePropertyEnricherBot(BotBase):
         return out[:self.max_leads_per_run - reserved] + probate
 
     def _candidates_of(self, client, distress: str) -> List[Dict[str, Any]]:
+        from ._slim_read import bounded_candidates, full_rows, in_play
         cutoff = (datetime.now(timezone.utc) - timedelta(days=self.retry_after_days)).isoformat()
-        try:
-            q = (
-                client.table("homeowner_requests_staging")
-                .select("id, bot_source, distress_type, full_name, owner_name_records, county, property_address, property_value, raw_payload")
-                .eq("distress_type", distress)
-                # Davidson-only was a v1 guard while the PADCTN pattern was
-                # being validated. It is why Knox (822 leads) and Shelby (599)
-                # have zero addresses: a probate notice names a decedent, not
-                # a property, so without a lookup the lead is just a name.
-                # TPAD covers 86 of 95 counties off the same owner-name key.
-                .is_("property_address", "null")
-                # Skip rows already tried within the retry window, newest
-                # notices first. Unordered and with no memory of misses, the
-                # bot re-walked the same 2,000 of ~8,400 rows every run and
-                # rarely reached a new estate.
-                .or_(
-                    "raw_payload->probate_match_attempt.is.null,"
-                    f"raw_payload->probate_match_attempt->>at.lt.{cutoff}"
-                )
-            )
-            if distress == "PROBATE":
-                q = q.eq("staging_status", "pending")
-            else:
-                q = q.not_.is_("full_name", "null")
-            q = q.order("staged_at", desc=True).limit(2000).execute()
-            return getattr(q, "data", None) or []
-        except Exception as e:
-            self.logger.warning(f"candidate query failed ({distress}): {e}")
-            return []
+        rows = bounded_candidates(client, "homeowner_requests_staging",
+            "id,distress_type,full_name,property_address,staging_status,attempt:raw_payload->probate_match_attempt->>at",
+            lambda r: r.get("distress_type") == distress and r.get("property_address") is None
+                and (r.get("staging_status") == "pending" if distress == "PROBATE" else bool(r.get("full_name")))
+                and (not r.get("attempt") or r["attempt"] < cutoff),
+            name=self.name + "-" + distress.lower(), max_rows=20)
+        fields = "id,bot_source,distress_type,full_name,owner_name_records,county,property_address,property_value,raw_payload,staging_status"
+        return [r for r in full_rows(client, "homeowner_requests_staging", fields, [r["id"] for r in rows]).values()
+                if in_play(r) and r.get("property_address") is None]
 
     def _lookup_owner(self, query: str) -> Optional[List[Dict[str, Any]]]:
         res = self.fetch(

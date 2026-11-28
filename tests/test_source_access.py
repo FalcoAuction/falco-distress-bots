@@ -351,3 +351,15 @@ class HonestAgent(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StoppedCollectionTests(unittest.TestCase):
+    def test_stopped_collectors_never_fetch_or_write(self):
+        from src.bots import tn_public_notice_bot, tn_lis_pendens_bot, tn_boat_notice_bot
+        for module in (tn_public_notice_bot, tn_lis_pendens_bot, tn_boat_notice_bot):
+            with mock.patch("src.bots._base.BotBase.fetch", side_effect=AssertionError("network")), mock.patch("src.bots._base._supabase", side_effect=AssertionError("database")):
+                self.assertEqual(module.run()["status"], "source_stopped")
+
+    def test_knox_agenda_enrichment_stops_before_database_or_network(self):
+        from src.bots._knox_poh_assessor import refresh
+        self.assertEqual(refresh(None, {"case": {}}, mock.Mock(side_effect=AssertionError("network"))), {"source_stopped": 1})
