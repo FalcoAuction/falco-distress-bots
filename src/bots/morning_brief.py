@@ -19,7 +19,7 @@ The database is a small instance, so one brief is a handful of light reads:
      20 rows, only when something changed)
   4  callbacks due (dialer_lead_workflow), 5 their names (staging, by CRM key)
   6  failed bots in the last 24h, 7 the last finished step of the daily run
-  8  latest ranked-list day, 9 its size
+  8  latest ranked-list day, 9 its exact row count (one row downloaded)
 
 If the cards cannot be read the brief is a two-line email saying so. Never
 fails the job.
@@ -241,10 +241,12 @@ def read_pipeline(client, now: datetime) -> Dict[str, Any]:
            .order("captured_on", desc=True).limit(1).execute().data) or []
     ranked = None
     if day:
-        # rank is 1..N within a day (primary key), so the highest rank is the size.
-        top = (client.table("lead_opportunities").select("rank").eq("captured_on", day[0]["captured_on"])
-               .order("rank", desc=True).limit(1).execute().data) or []
-        ranked = {"day": day[0]["captured_on"], "count": top[0]["rank"] if top else 0}
+        # An exact row count for that day. rank is not a count: some rows
+        # are numbered in their own range. One row comes back, not the list.
+        res = (client.table("lead_opportunities").select("captured_on", count="exact")
+               .eq("captured_on", day[0]["captured_on"]).limit(1).execute())
+        count = getattr(res, "count", None)
+        ranked = {"day": day[0]["captured_on"], "count": count}
     return {"failed": failed, "last": last[0] if last else None, "ranked": ranked}
 
 
@@ -368,8 +370,10 @@ def change_lines(changes: Dict[str, List[Any]], detail: Dict[str, Dict[str, Any]
 
 
 def owners_worth_tracing(cards: List[Dict[str, Any]]) -> int:
-    """Owner groups with at least one card in the trace-now queue, counted the
-    way the worklist counts owners (one person on two parcels is one)."""
+    """Owner groups among the trace-now cards, grouped exactly as the CRM
+    worklist groups them: the card's stored owner key, and two cards are one
+    group when their keys share a person or entity in the same county (the
+    site's dedupeWorklist is the same rule on the same stored keys)."""
     minis = [{"route": FIRST_TRACE, "lane": c.get("lane") or "?", "owner_group_key": c.get("owner_group_key"),
               "property_key": c.get("property_key")} for c in cards if c.get("queue") == TRACE]
     return len(dedupe_worklist(minis))
@@ -475,7 +479,12 @@ def build_brief(cards: List[Dict[str, Any]], previous: Optional[Dict[str, Any]],
         else:
             lines.append("No bots failed or timed out in the last 24 hours.")
         ranked = pipeline.get("ranked")
-        lines.append(f"Ranked list: {ranked['count']:,} leads ({day_text(ranked['day'])})" if ranked else "Ranked list: no snapshot found")
+        if not ranked:
+            lines.append("Ranked list: no snapshot found")
+        elif ranked.get("count") is None:
+            lines.append("Ranked list: count not available")
+        else:
+            lines.append(f"Ranked list: {ranked['count']:,} leads")
 
     lines += ["", f"Worklist: {WORKLIST}"]
     subject = (f"FALCO brief {day_text(today)}: {_plural(week, 'deadline')} this week, "

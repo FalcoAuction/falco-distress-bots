@@ -63,8 +63,10 @@ def fixture():
         {"listing_slug": "slug-a5", "status": "closed_lost", "next_action": "call", "next_action_at": "2026-11-25T15:00:00+00:00"},
         {"listing_slug": "slug-a2", "status": "attempting_contact", "next_action": "call", "next_action_at": "2026-12-04T15:00:00+00:00"},
     ]
+    # rank is not a count: some rows are numbered in a range of their own.
     client.tables["lead_opportunities"] = ([{"captured_on": "2026-11-30", "rank": n} for n in range(1, 900)]
-                                           + [{"captured_on": "2026-12-01", "rank": n} for n in range(1, 1235)])
+                                           + [{"captured_on": "2026-12-01", "rank": n} for n in range(1, 1101)]
+                                           + [{"captured_on": "2026-12-01", "rank": 100000 + n} for n in range(44)])
     return client
 
 
@@ -126,7 +128,10 @@ class BriefText(unittest.TestCase):
         self.assertEqual(section(self.text, "PIPELINE"), [
             "Last run: finished Mon Nov 30 4:14 pm Central, final step ok.",
             "2 bots failed or timed out in the last 24 hours: tn_probate, mackie_wolf",
-            "Ranked list: 1,234 leads (Tue Dec 1)"])
+            "Ranked list: 1,144 leads"])
+        ranked = [r for r in self.client.reads if r["table"] == "lead_opportunities"]
+        self.assertEqual([r["rows"] for r in ranked], [1, 1])      # counted by the database, not downloaded
+        self.assertNotIn("rank", ",".join(r["select"] for r in ranked))
 
     def test_plain_words_only(self):
         for word in ("first_trace_review", "trace_now", "verify_first", "pilot_review", "pretrace", EM_DASH):
@@ -243,6 +248,24 @@ class Sections(unittest.TestCase):
         text = compose(FakeClient(staging=rows))["text"]
         self.assertEqual(section(text, "DEADLINES IN THE NEXT 14 DAYS"),
                          ["- Tue Dec 8, 7 days left: Ann Reed, 101 Oak St, Nashville. Foreclosure sale. Verify one fact first."])
+
+    def test_owner_count_groups_like_the_worklist(self):
+        from src.bots._pilot_review import dedupe_worklist
+
+        def card(sid, key, queue="trace_now", county="shelby"):
+            row = staged(sid, "Tyrone Byrd", f"{sid} Oak St", queue=queue)
+            row["raw_payload"]["pilot_review"]["owner_group_key"] = key and f"tn|{county}|{key}"
+            return row
+        rows = [card("g1", "P:BYRD T"), card("g2", "P:BYRD B+P:BYRD T"),          # alone, and with a spouse: one group
+                card("g3", "P:BYRD B"),                                           # joined through the spouse
+                card("g4", "P:BYRD T", county="knox"),                            # same name, another county
+                card("g5", None), card("g6", None),                               # unknown owners never merge
+                card("g7", "P:COLE A"), card("g8", "P:COLE A", queue="verify_first"),
+                card("g9", "P:DOE J", queue="remove")]
+        text = compose(FakeClient(staging=rows))["text"]
+        self.assertIn("5 owners worth tracing now.", text)
+        stored = [r["raw_payload"]["pilot_review"] for r in rows if r["raw_payload"]["pretrace_check"]["queue"] == "trace_now"]
+        self.assertEqual(len(dedupe_worklist(stored)), 5)
 
     def test_same_owner_on_two_parcels_counts_once(self):
         rows = [staged("p1", "Ann Reed", "101 Oak St", queue="trace_now"), staged("p2", "Ann Reed", "102 Oak St", queue="trace_now")]
