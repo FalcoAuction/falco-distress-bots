@@ -356,6 +356,39 @@ class OwnRecord(unittest.TestCase):
         self.assertNotIn("057055KE00100000", row_parcels(row))
 
 
+class TrusteeListCheckTests(unittest.TestCase):
+    """raw_payload.trustee_list_parcel (rubin_lublin_trustee_bot) is read like
+    code_case_parcel; rows without it read exactly as before."""
+    CASE = {"status": "matched", "source": "comptroller", "parcel": "045 01000 000 2026", "value": 210000,
+            "value_as_of": "2026-11-23", "county": "washington", "record_address": "MAIN ST 10",
+            "value_basis": "Tennessee Comptroller county assessment roll appraisal"}
+
+    def row(self, key):
+        return {"county": "Washington", "property_address": "10 Main St, Johnson City, TN 37601",
+                "property_value": 210000, "property_value_source": "comptroller",
+                "raw_payload": {key: dict(self.CASE)} if key else {}}
+
+    def test_rows_without_the_new_key_read_as_before(self):
+        from src.bots._value_guard import value_evidence
+        self.assertEqual(value_evidence(self.row(None)), [])
+        self.assertEqual(value_status(self.row(None))["status"], "unverified")
+        case = self.row("code_case_parcel")
+        self.assertEqual([(e["source"], e["parcel"], e["value"], e["observed_on"]) for e in value_evidence(case)],
+                         [("comptroller", "045 01000 000 2026", 210000.0, "2026-11-23")])
+        self.assertEqual(value_status(case)["status"], "verified")
+
+    def test_trustee_list_check_counts_like_a_code_case_check(self):
+        from src.bots._value_guard import value_evidence
+        mine, theirs = self.row("trustee_list_parcel"), self.row("code_case_parcel")
+        self.assertEqual(value_evidence(mine), value_evidence(theirs))
+        self.assertEqual(value_status(mine), value_status(theirs))
+        self.assertEqual(own_parcel_value(mine), own_parcel_value(theirs))
+        held = self.row("trustee_list_parcel")
+        held["raw_payload"]["trustee_list_parcel"]["status"] = "held"
+        self.assertEqual(value_evidence(held), [])
+        self.assertEqual(value_status(held)["status"], "unverified")
+
+
 if __name__ == "__main__":
     unittest.main()
 

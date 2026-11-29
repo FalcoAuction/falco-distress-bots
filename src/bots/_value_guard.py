@@ -179,10 +179,13 @@ def value_evidence(row: Mapping[str, Any]) -> List[Dict[str, Any]]:
         add(kind, seed.get("parcel"), seed.get("value"), seed.get("observed_on"), county, basis=seed.get("value_basis"))
     # Serious code cases: the county record matched to exactly one parcel
     # (code_case_values_bot). A held or unmatched check states no value.
-    case = _d(raw.get("code_case_parcel"))
-    if case.get("status") == "matched":
-        add(case.get("source"), case.get("parcel"), case.get("value"), case.get("value_as_of"),
-            case.get("county"), case.get("record_address"), basis=case.get("value_basis"))
+    # Trustee sale list rows: the same one-parcel county check, stored under
+    # trustee_list_parcel (rubin_lublin_trustee_bot).
+    for key in ("code_case_parcel", "trustee_list_parcel"):
+        case = _d(raw.get(key))
+        if case.get("status") == "matched":
+            add(case.get("source"), case.get("parcel"), case.get("value"), case.get("value_as_of"),
+                case.get("county"), case.get("record_address"), basis=case.get("value_basis"))
     return out
 
 
