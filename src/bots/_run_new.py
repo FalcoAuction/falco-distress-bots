@@ -63,6 +63,7 @@ from . import hamilton_county_herald_bot
 # leads end up on Auction.com vs courthouse. Added 2026-05-12.
 from . import brock_scott_trustee_bot
 from . import mackie_wolf_trustee_bot
+from . import rubin_lublin_trustee_bot
 from . import tn_probate_bot
 from . import court_rss_bot
 from . import bankruptcy_events_bot
@@ -187,6 +188,10 @@ NEW_BOTS = [
     # listings via weekly PDF, includes Auction.com/Hubzu platform tags.
     ("brock_scott_trustee", brock_scott_trustee_bot.run),
     ("mackie_wolf_trustee", mackie_wolf_trustee_bot.run),
+    # Rubin Lublin: the firm's Tennessee listing page, every county, one GET.
+    # Off with RUBIN_LUBLIN_TRUSTEE_ENABLED=0. preforeclosure_review reuses
+    # the page this bot read for its Memphis notice recheck.
+    ("rubin_lublin_trustee", rubin_lublin_trustee_bot.run),
     # Lis pendens — keyword-driven full-text search of the TN Public
     # Notice index. Captures lawsuit-stage distress 60-120 days
     # earlier than the trustee-notice-based scrapers. New 2026-05-07.

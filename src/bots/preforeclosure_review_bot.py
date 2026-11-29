@@ -13,7 +13,7 @@ Each run, over records already in staging (it collects nothing new):
      recording and the first advertisement are stored. A notice naming a
      different parcel is stored as a conflict, never as a link.
   3. Each appointment and each advertised sale (Memphis Daily News, Mackie
-     Wolf, Brock & Scott) gets the shared pilot_review card. A postponement,
+     Wolf, Brock & Scott, Rubin Lublin) gets the shared pilot_review card. A postponement,
      a withdrawal from the trustee's list or a passed sale date rewrites the
      card on the same record; nothing is inserted.
 
@@ -48,6 +48,7 @@ from ._preforeclosure_review import CORRECTION_KEY, name_corrections, shelby_par
 from ._register_index_review import review_register_index
 from ._shelby_trustee_value import HOST, lookup
 from ._trustee_list_match import LIST_KEY, all_staged_books, check_notices, effective_date, page_book
+from ._trustee_list_owner import KEY as OWNER_KEY
 
 TABLE = "homeowner_requests_staging"
 APPOINTMENT_SOURCE = "shelby_substitute_trustee"
@@ -62,7 +63,7 @@ SALE_COLUMNS = (
     "cited_appointment:raw_payload->substitute_trustee_appointment,notice_parcel:raw_payload->extracted->>parcel,"
     "calendar:raw_payload->memphis_trustee_calendar,value_estimate:raw_payload->value_estimate,"
     "comptroller:raw_payload->comptroller_parcel,borrowers:raw_payload->borrowers,"
-    f"list_check:raw_payload->{LIST_KEY},"
+    f"list_check:raw_payload->{LIST_KEY},county_check:raw_payload->{OWNER_KEY},"
     f"seed:raw_payload->{EVIDENCE_KEY},track:raw_payload->{TRACK_KEY},card:raw_payload->pilot_review"
 )
 APPOINTMENT_COLUMNS = ("id,pipeline_lead_key,property_address,source_url,property_value,property_value_source,"

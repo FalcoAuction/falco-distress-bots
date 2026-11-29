@@ -35,6 +35,7 @@ from ._shelby_register import detail_url
 from ._shelby_trustee_value import parcel_key, street_key
 from ._source_access import not_read_text, read_state
 from ._trustee_list_match import LIST_STALE_DAYS
+from ._trustee_list_owner import card_evidence as list_owner_evidence, card_hold as list_owner_hold
 
 LANE = "pre_foreclosure"
 REVIEWER = "preforeclosure_review"
@@ -43,8 +44,13 @@ LINK_KEY = "sale_notice_link"
 EVIDENCE_KEY = "preforeclosure_evidence"
 COUNTY_KEY = "appointment_county_evidence"
 
-FIRMS = {"brock_scott_trustee": "Brock & Scott", "mackie_wolf_trustee": "Mackie Wolf Zientz & Mann"}
-SALE_SOURCES = ("memphis_daily_news", "mackie_wolf_trustee", "brock_scott_trustee")
+FIRMS = {"brock_scott_trustee": "Brock & Scott", "mackie_wolf_trustee": "Mackie Wolf Zientz & Mann",
+         "rubin_lublin_trustee": "Rubin Lublin"}
+SALE_SOURCES = ("memphis_daily_news", "mackie_wolf_trustee", "brock_scott_trustee", "rubin_lublin_trustee")
+# Firm lists whose rows get the one-parcel county owner check (see
+# _trustee_list_owner). A row from one of these never relies on a bulk street
+# match: it has that check's owner, or it holds with the check's reason.
+LIST_OWNER_SOURCES = ("rubin_lublin_trustee",)
 # A listing absent from this many hours of successful reads has left the list.
 WITHDRAWN_AFTER_HOURS = 36
 # A trustee list not read for this long cannot confirm or deny anything.
@@ -383,6 +389,11 @@ def sale_state(row: Dict[str, Any], source_last_read: Optional[datetime], now: d
     calendar = row.get("calendar") if isinstance(row.get("calendar"), dict) else {}
     track = dict(row.get("track") or {}) if isinstance(row.get("track"), dict) else {}
     dates = [d for d in (track.get("dates") or []) if _day(d)]
+    # Dates the firm's list showed before it moved the sale, kept by the bot
+    # that reads the list (rubin_lublin_trustee). Only that bot writes them.
+    kept = tracking.get("prior_sale_dates") if isinstance(tracking.get("prior_sale_dates"), list) else []
+    earlier = [d for d in kept if _day(d) and d not in dates and d != sale]
+    dates = earlier + dates
     listing = calendar.get("listing") or {}
     if calendar.get("status") == "postponed" and listing.get("prior_date") and listing.get("date") == sale:
         if listing["prior_date"] not in dates:
@@ -471,9 +482,10 @@ def track_of(state: Dict[str, Any], previous: Any, today: date) -> Dict[str, Any
 # ── Evidence helpers ────────────────────────────────────────────────────────
 
 
-def county_evidence(row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+def county_evidence(row: Dict[str, Any], today: Optional[date] = None) -> Optional[Dict[str, Any]]:
     """Owner, parcel and value from a county record already on the row.
-    Order: a reviewed county match, the Shelby realty bill, the Comptroller roll."""
+    Order: a reviewed county match, the Shelby realty bill, the one-parcel
+    county check of a firm list row, the Comptroller roll."""
     seed = row.get("seed") if isinstance(row.get("seed"), dict) else None
     if seed and seed.get("owner"):
         return {"owner": seed["owner"], "parcel": seed.get("parcel"), "value": seed.get("value"),
@@ -490,6 +502,8 @@ def county_evidence(row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
                 "estimate": True, "url": review.get("source_url"), "on": _day(review.get("checked_on")),
                 "label": f"Shelby County Trustee realty bill, parcel {review.get('parcel_id')}",
                 "role": "taxpayer on the county realty bill", "independent": True}
+    if row.get("bot_source") in LIST_OWNER_SOURCES:
+        return list_owner_evidence(row.get("county_check"), today or date.today())
     comp = row.get("comptroller") if isinstance(row.get("comptroller"), dict) else None
     if comp and comp.get("owner") and comp.get("parcelid") and comp.get("method") == "address":
         version = str(comp.get("version") or "")
@@ -858,7 +872,7 @@ def sale_card(row: Dict[str, Any], state: Dict[str, Any], today: date,
         what += (f" The appointment of substitute trustee ({label}) was recorded "
                  f"{appointment['appointment_recorded']}, {lead_time(appointment)}.")
 
-    evidence = county_evidence(row)
+    evidence = county_evidence(row, today)
     borrowers = split_names(row.get("borrowers")) or split_names(row.get("full_name"))
     staging_owner = row.get("owner_name_records")
     conflicts: List[str] = []
@@ -945,6 +959,9 @@ def sale_card(row: Dict[str, Any], state: Dict[str, Any], today: date,
         availability["verify_next"].insert(0, "Reread the trustee's sale list")
     elif conflicts:
         hold = "Who can sell is not settled: " + conflicts[0]
+    elif not evidence and src_name in LIST_OWNER_SOURCES:
+        hold = list_owner_hold(row.get("county_check"), row.get("county"), today)
+        availability["verify_next"].insert(0, "Open the county parcel record for this street by hand and confirm the parcel and the owner")
     elif not evidence:
         hold = "No county ownership record ties a current owner and parcel to this sale"
         availability["verify_next"].insert(0, "Match the street to the county parcel record and compare the owner with the borrower")
