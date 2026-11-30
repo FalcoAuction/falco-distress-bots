@@ -1,0 +1,38 @@
+name: Held lead research
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "20 15,23 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: falco-held-research
+  cancel-in-progress: false
+
+jobs:
+  research:
+    # Enable only after the queue migration and first guarded run are verified.
+    if: vars.HELD_RESEARCH_ENABLED == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Research and requalify at most twenty tasks
+        run: python -m src.bots.held_research_worker --write --limit 20 --out research-run.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: held-research-result
+          path: research-run.json
+          retention-days: 14

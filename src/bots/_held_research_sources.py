@@ -1,0 +1,97 @@
+"""Free, explicitly enumerated county files. No arbitrary lead-supplied URLs."""
+from __future__ import annotations
+
+import hashlib
+import time
+from datetime import datetime, timezone
+from urllib.parse import urlsplit
+from urllib.robotparser import RobotFileParser
+
+import requests
+
+from ._base import FALCO_USER_AGENT
+from ._cre_review import HAMILTON_TRUSTEE_URL, HAMILTON_ASSESSOR_URL
+from ._hamilton_tax_sale import list_url, info_url
+
+
+class SourceUnavailable(RuntimeError):
+    pass
+
+
+class FreeCountySources:
+    def __init__(self, today, session=None, sleep=time.sleep, clock=time.monotonic):
+        self.allowed = {HAMILTON_TRUSTEE_URL, HAMILTON_ASSESSOR_URL}
+        for year in (today.year, today.year - 1):
+            self.allowed.update((list_url(year), info_url(year)))
+        self.session = session or requests.Session()
+        self.sleep, self.clock = sleep, clock
+        self.cache, self.receipts, self.robots, self.last = {}, [], {}, {}
+        self.failed = set()
+
+    def _get(self, url):
+        # Redirects never follow to an unreviewed host/path. Limit decompressed bytes.
+        response = self.session.get(url, headers={"User-Agent": FALCO_USER_AGENT},
+                                    timeout=(10, 60), allow_redirects=False, stream=True)
+        try:
+            chunks, size = [], 0
+            for chunk in response.iter_content(65536):
+                size += len(chunk)
+                if size > 80 * 1024 * 1024:
+                    raise SourceUnavailable("source_size_limit")
+                chunks.append(chunk)
+            response._content = b"".join(chunks)
+            response._content_consumed = True
+            return response
+        finally:
+            response.close()
+
+    def fetch(self, url, *args, **kwargs):
+        if url not in self.allowed:
+            raise SourceUnavailable("source_not_allowlisted")
+        if url in self.cache:
+            return self.cache[url]
+        host = urlsplit(url).netloc
+        if host in self.failed:
+            raise SourceUnavailable("source_cooldown_this_run")
+        try:
+            if host not in self.robots:
+                robot_url = f"https://{host}/robots.txt"
+                response = self._get(robot_url)
+                self._receipt(robot_url, response)
+                self.last[host] = self.clock()
+                if response.status_code not in (200, 404):
+                    raise SourceUnavailable("robots_unavailable")
+                if response.status_code == 200 and any(word in response.content[:8192].lower()
+                        for word in (b"<html", b"<!doctype html", b"captcha", b"access denied", b"just a moment")):
+                    raise SourceUnavailable("robots_access_challenge")
+                parser = RobotFileParser()
+                parser.parse(response.text.splitlines() if response.status_code == 200 else [])
+                self.robots[host] = parser
+            parser = self.robots[host]
+            if not parser.can_fetch(FALCO_USER_AGENT, url):
+                raise SourceUnavailable("robots_disallowed")
+            gap = max(2, parser.crawl_delay(FALCO_USER_AGENT) or parser.crawl_delay("*") or 0)
+            rate = parser.request_rate(FALCO_USER_AGENT) or parser.request_rate("*")
+            if rate and rate.requests > 0:
+                gap = max(gap, rate.seconds / rate.requests)
+            self.sleep(max(0, gap - (self.clock() - self.last.get(host, 0))))
+            response = self._get(url)
+            self.last[host] = self.clock()
+            self._receipt(url, response)
+            if response.status_code not in (200, 404):
+                raise SourceUnavailable(f"http_{response.status_code}")
+            if response.status_code == 200 and any(word in response.content[:2000].lower()
+                    for word in (b"captcha", b"access denied", b"just a moment")):
+                raise SourceUnavailable("access_challenge")
+            self.cache[url] = response
+            return response
+        except (requests.RequestException, SourceUnavailable) as exc:
+            self.failed.add(host)
+            self.receipts.append({"url": url, "checked_at": datetime.now(timezone.utc).isoformat(),
+                                  "result": str(exc) if isinstance(exc, SourceUnavailable) else type(exc).__name__})
+            raise SourceUnavailable("source_unavailable") from None
+
+    def _receipt(self, url, response):
+        self.receipts.append({"url": url, "checked_at": datetime.now(timezone.utc).isoformat(),
+                              "status": response.status_code, "sha256": hashlib.sha256(response.content).hexdigest(),
+                              "document_date": response.headers.get("Last-Modified"), "bytes": len(response.content)})
