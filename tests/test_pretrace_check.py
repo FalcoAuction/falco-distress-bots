@@ -92,6 +92,23 @@ class DeadlineTests(unittest.TestCase):
 
 
 class OwnerTests(unittest.TestCase):
+    def test_owner_record_needs_a_parcel_and_valid_observation_date(self):
+        for change, code in (({"parcel_id": None}, "owner_record_missing"),
+                             ({"checked_on": None}, "owner_record_missing"),
+                             ({"checked_on": "2027-01-01"}, "owner_record_future")):
+            with self.subTest(change=change):
+                r = row()
+                r["raw_payload"]["pilot_review"]["decider"]["source"] = None
+                r["phone_metadata"]["shelby_trustee_value_review"].update(change)
+                result = check(r)
+                self.assertEqual(result["queue"], pc.VERIFY)
+                self.assertIn(code, result["codes"])
+
+    def test_future_event_confirmation_cannot_clear_trace(self):
+        result = check(row(checked="2027-01-01"))
+        self.assertEqual(result["queue"], pc.VERIFY)
+        self.assertIn("date_source_future", result["codes"])
+
     def test_owner_changed_on_a_newer_county_record_is_removed(self):
         r = row(bill_owner="NEW BUYER LLC")
         r["phone_metadata"]["shelby_trustee_value_review"]["checked_on"] = "2026-11-24"
@@ -256,6 +273,46 @@ class StoredResultTests(unittest.TestCase):
         self.assertTrue(x["carried_forward"])
         self.assertEqual(x["checked_on"], "2026-11-24")
         self.assertEqual(pc.without_run_flags(x), r["raw_payload"][pc.KEY])
+
+    def test_listing_provenance_changes_invalidate_same_day_clearance(self):
+        for changed in ({"date": "2026-10-01"}, {"source": None}):
+            with self.subTest(changed=changed):
+                r = self.stored()
+                listing = {"status": "not_listed", "source": "Synthetic listing verification",
+                           "date": TODAY.isoformat(), **changed}
+                result = check(r, {"facts": {"listing": listing}})
+                self.assertNotIn("carried_forward", result)
+                self.assertEqual(result["queue"], pc.VERIFY)
+                self.assertIn("listing_unverified", result["codes"])
+
+    def test_new_transfer_invalidates_same_day_clearance(self):
+        r = self.stored()
+        r["phone_metadata"]["shelby_trustee_value_review"]["last_sale_date"] = "2026-11-20"
+        result = check(r)
+        self.assertNotIn("carried_forward", result)
+        self.assertIn("recent_transfer", result["codes"])
+
+    def test_owner_record_date_correction_rechecks_which_owner_is_current(self):
+        r = row(deadline="2027-02-03")
+        r["phone_metadata"]["other_county_record"] = {
+            "owner": "NEW BUYER LLC", "parcel_id": "028042  00020", "checked_on": "2026-11-01"}
+        r["raw_payload"][pc.KEY] = check(r)
+        self.assertEqual(r["raw_payload"][pc.KEY]["queue"], pc.TRACE)
+        r["phone_metadata"]["other_county_record"]["checked_on"] = TODAY.isoformat()
+        result = check(r)
+        self.assertNotIn("carried_forward", result)
+        self.assertIn("owner_changed", result["codes"])
+
+    def test_sibling_removal_reason_change_invalidates_duplicate_exemption(self):
+        r = row(deadline="2027-02-03")
+        sibling = {"id": "b", "route": "removed", "lane": "tax", "same_property": True,
+                   "route_reason": "Duplicate publication"}
+        r["raw_payload"][pc.KEY] = check(r, {"siblings": [sibling]})
+        self.assertEqual(r["raw_payload"][pc.KEY]["queue"], pc.TRACE)
+        sibling["route_reason"] = "County confirmed the sale completed"
+        result = check(r, {"siblings": [sibling]})
+        self.assertNotIn("carried_forward", result)
+        self.assertIn("sibling_card_removed", result["codes"])
 
     def test_changed_row_is_re_evaluated(self):
         for change in ("deadline", "owner", "value", "hold", "parcel", "route"):
