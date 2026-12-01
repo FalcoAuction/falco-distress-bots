@@ -82,7 +82,7 @@ class MiddleTnSkipTraceBot(BatchDataSkipTraceBot):
                     builder = (
                         client.table(table)
                         .select(
-                            "id, property_address, owner_name_records, "
+                            "id, pipeline_lead_key, phone, email, property_address, owner_name_records, "
                             "full_name, county, priority_score, "
                             "phone_metadata, distress_type, trustee_sale_date," + GATE_FIELDS
                             + (",staging_status" if table == "homeowner_requests_staging" else "")

@@ -9,6 +9,8 @@ from typing import Any, Dict, Optional
 
 import requests
 
+from ..bots._paid import PaidLookupBlocked, require_paid_data
+
 
 def _truthy(val: str) -> bool:
     return str(val or "").strip() not in ("", "0", "false", "False", "no", "No")
@@ -70,6 +72,12 @@ class AttomClient:
         return a2
 
     def _request_once(self, path: str, params: Dict[str, Any]) -> Dict[str, Any]:
+        # Property research has a separate purpose from contact tracing. The
+        # global switch still applies to every paid request, including retries.
+        try:
+            require_paid_data()
+        except PaidLookupBlocked as exc:
+            raise AttomError(f"NONRETRY|{exc}") from None
         url = f"{self.base_url}{path}"
 
         self.call_count += 1

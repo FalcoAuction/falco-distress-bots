@@ -60,7 +60,7 @@ REASON_CHARS = 240
 # The daily runner's last step (src.bots._run_new, end of the list; critical,
 # so it runs even when the budget gate skips others). Its newest finished row
 # marks the end of the last full run. Update if the runner's tail changes.
-LAST_STEP = "decision_engine"
+LAST_STEP = "pretrace_check"
 FAIL_STATUSES = ["failed", "crashed", "timed_out"]
 
 CARD_COLUMNS = (
@@ -74,7 +74,11 @@ CARD_COLUMNS = (
     "queue:raw_payload->pretrace_check->>queue,"
     "fact_to_verify:raw_payload->pretrace_check->>fact_to_verify,"
     "check_deadline:raw_payload->pretrace_check->>deadline,"
-    "codes:raw_payload->pretrace_check->codes"
+    "codes:raw_payload->pretrace_check->codes,"
+    "check_version:raw_payload->pretrace_check->>version,"
+    "checked_on:raw_payload->pretrace_check->>checked_on,"
+    "recheck_on:raw_payload->pretrace_check->>recheck_on,"
+    "context_generation:raw_payload->pretrace_check->context_generation"
 )
 # The stored one-sentence reasons are long, so they are read by id for the
 # few changed cards the brief will print, not for every card.
@@ -184,8 +188,17 @@ class _Metered:
 
 # ── reads ───────────────────────────────────────────────────────────────────
 
-def read_cards(client) -> List[Dict[str, Any]]:
+def read_cards(client, now: Optional[datetime] = None) -> List[Dict[str, Any]]:
     """Every first-trace card, light columns only, by the indexed route filter."""
+    def generation():
+        try:
+            state = client.table("pretrace_context_state").select("generation").eq("singleton", True).limit(1).execute().data or []
+            value = state[0].get("generation") if state else None
+            return value if type(value) is int else None
+        except Exception:
+            return None
+
+    before = generation()
     rows: List[Dict[str, Any]] = []
     start = 0
     while True:
@@ -194,8 +207,24 @@ def read_cards(client) -> List[Dict[str, Any]]:
                 .order("id").range(start, start + 199).execute().data) or []
         rows.extend(page)
         if len(page) < 200:
-            return rows
+            break
         start += 200
+    after = generation()
+    today = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).date()
+    for row in rows:
+        try:
+            fresh = (before is not None and before == after
+                     and type(row.get("context_generation")) is int
+                     and row.get("context_generation") == after
+                     and row.get("check_version") == "pretrace-check-2"
+                     and date.fromisoformat(row.get("checked_on") or "") <= today
+                     < date.fromisoformat(row.get("recheck_on") or ""))
+        except (ValueError, TypeError):
+            fresh = False
+        if not fresh:
+            row.update(queue=VERIFY, check_stale=True,
+                       fact_to_verify="Rerun the final check; its evidence or CRM hold snapshot is no longer current.")
+    return rows
 
 
 def read_previous(client) -> Optional[Dict[str, Any]]:
@@ -514,7 +543,7 @@ class MorningBriefBot(BotBase):
 
     def compose(self, client, now: datetime) -> Dict[str, Any]:
         """Read and build. Raises only when the cards themselves cannot be read."""
-        cards = read_cards(client)
+        cards = read_cards(client, now)
         try:
             previous = read_previous(client)
         except Exception as exc:
@@ -527,6 +556,9 @@ class MorningBriefBot(BotBase):
                 detail = {str(k): v for k, v in full_rows(client, STAGING, DETAIL_COLUMNS, wanted).items()}
             except Exception as exc:
                 self.logger.warning("reasons for the changed cards unreadable (%s)", type(exc).__name__)
+        for card in cards:
+            if card.get("check_stale"):
+                detail.setdefault(str(card["id"]), {})["check_reason"] = card["fact_to_verify"]
         callbacks: Optional[List[Dict[str, Any]]]
         pipeline: Optional[Dict[str, Any]]
         try:
@@ -589,9 +621,15 @@ def main(argv: Optional[List[str]] = None) -> int:
     except Exception:
         pass
     try:
-        MorningBriefBot().run(dry_run=args.dry_run)
-    except Exception as exc:        # the job never goes red over a brief
-        print(f"[brief] failed: {type(exc).__name__}: {exc}", file=sys.stderr)
+        result = MorningBriefBot().run(dry_run=args.dry_run)
+    except Exception as exc:
+        print(f"[brief] failed: {type(exc).__name__}", file=sys.stderr)
+        return 1
+    if args.dry_run:
+        return 1 if result.get("error") else 0
+    if result.get("status") != "ok" or not result.get("sent"):
+        print("::error::Morning brief was not built and delivered successfully.", file=sys.stderr)
+        return 1
     return 0
 
 

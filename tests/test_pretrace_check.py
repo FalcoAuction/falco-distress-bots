@@ -14,6 +14,7 @@ import tempfile
 import unittest
 from datetime import date
 from pathlib import Path
+from unittest import mock
 
 os.environ["NEXT_PUBLIC_SUPABASE_URL"] = ""
 os.environ["SUPABASE_SERVICE_ROLE_KEY"] = ""
@@ -22,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.bots import _pretrace_check as pc  # noqa: E402
 from src.bots._pilot_review import build_review, debt, source  # noqa: E402
 from src.bots.pilot_worklist import COLUMNS, PRETRACE_COLUMNS, PRETRACE_CSV, build_worklist, write_outputs  # noqa: E402
-from src.bots.pretrace_check_bot import collect, write_results  # noqa: E402
+from src.bots.pretrace_check_bot import PretraceCheckBot, collect, write_results  # noqa: E402
 
 TODAY = date(2026, 11, 24)
 SRC = source("Shelby County Trustee realty bill", "https://example.test/bill", "2026-11-23")
@@ -92,6 +93,23 @@ class DeadlineTests(unittest.TestCase):
 
 
 class OwnerTests(unittest.TestCase):
+    def test_owner_record_needs_a_parcel_and_valid_observation_date(self):
+        for change, code in (({"parcel_id": None}, "owner_record_missing"),
+                             ({"checked_on": None}, "owner_record_missing"),
+                             ({"checked_on": "2027-01-01"}, "owner_record_future")):
+            with self.subTest(change=change):
+                r = row()
+                r["raw_payload"]["pilot_review"]["decider"]["source"] = None
+                r["phone_metadata"]["shelby_trustee_value_review"].update(change)
+                result = check(r)
+                self.assertEqual(result["queue"], pc.VERIFY)
+                self.assertIn(code, result["codes"])
+
+    def test_future_event_confirmation_cannot_clear_trace(self):
+        result = check(row(checked="2027-01-01"))
+        self.assertEqual(result["queue"], pc.VERIFY)
+        self.assertIn("date_source_future", result["codes"])
+
     def test_owner_changed_on_a_newer_county_record_is_removed(self):
         r = row(bill_owner="NEW BUYER LLC")
         r["phone_metadata"]["shelby_trustee_value_review"]["checked_on"] = "2026-11-24"
@@ -257,6 +275,46 @@ class StoredResultTests(unittest.TestCase):
         self.assertEqual(x["checked_on"], "2026-11-24")
         self.assertEqual(pc.without_run_flags(x), r["raw_payload"][pc.KEY])
 
+    def test_listing_provenance_changes_invalidate_same_day_clearance(self):
+        for changed in ({"date": "2026-10-01"}, {"source": None}):
+            with self.subTest(changed=changed):
+                r = self.stored()
+                listing = {"status": "not_listed", "source": "Synthetic listing verification",
+                           "date": TODAY.isoformat(), **changed}
+                result = check(r, {"facts": {"listing": listing}})
+                self.assertNotIn("carried_forward", result)
+                self.assertEqual(result["queue"], pc.VERIFY)
+                self.assertIn("listing_unverified", result["codes"])
+
+    def test_new_transfer_invalidates_same_day_clearance(self):
+        r = self.stored()
+        r["phone_metadata"]["shelby_trustee_value_review"]["last_sale_date"] = "2026-11-20"
+        result = check(r)
+        self.assertNotIn("carried_forward", result)
+        self.assertIn("recent_transfer", result["codes"])
+
+    def test_owner_record_date_correction_rechecks_which_owner_is_current(self):
+        r = row(deadline="2027-02-03")
+        r["phone_metadata"]["other_county_record"] = {
+            "owner": "NEW BUYER LLC", "parcel_id": "028042  00020", "checked_on": "2026-11-01"}
+        r["raw_payload"][pc.KEY] = check(r)
+        self.assertEqual(r["raw_payload"][pc.KEY]["queue"], pc.TRACE)
+        r["phone_metadata"]["other_county_record"]["checked_on"] = TODAY.isoformat()
+        result = check(r)
+        self.assertNotIn("carried_forward", result)
+        self.assertIn("owner_changed", result["codes"])
+
+    def test_sibling_removal_reason_change_invalidates_duplicate_exemption(self):
+        r = row(deadline="2027-02-03")
+        sibling = {"id": "b", "route": "removed", "lane": "tax", "same_property": True,
+                   "route_reason": "Duplicate publication"}
+        r["raw_payload"][pc.KEY] = check(r, {"siblings": [sibling]})
+        self.assertEqual(r["raw_payload"][pc.KEY]["queue"], pc.TRACE)
+        sibling["route_reason"] = "County confirmed the sale completed"
+        result = check(r, {"siblings": [sibling]})
+        self.assertNotIn("carried_forward", result)
+        self.assertIn("sibling_card_removed", result["codes"])
+
     def test_changed_row_is_re_evaluated(self):
         for change in ("deadline", "owner", "value", "hold", "parcel", "route"):
             r = self.stored()
@@ -304,12 +362,15 @@ class StoredResultTests(unittest.TestCase):
 class _Table:
     def __init__(self, db, name):
         self.db, self.name, self.filters, self.patch = db, name, [], None
+        self.bounds = (0, db.get("page_cap", 1000))
 
     def select(self, *_a, **_k): return self
     def limit(self, *_a): return self
     def update(self, patch): self.patch = patch; return self
     def eq(self, col, val): self.filters.append((col, val)); return self
     def in_(self, col, vals): self.filters.append((col, list(vals))); return self
+    def order(self, *_a): return self
+    def range(self, start, end): self.bounds = (start, end + 1); return self
 
     def execute(self):
         if self.name in self.db.get("fail", ()):
@@ -319,6 +380,7 @@ class _Table:
             if "->" in col or col == "raw_payload":
                 continue
             rows = [r for r in rows if (r.get(col) in val if isinstance(val, list) else r.get(col) == val)]
+        rows = rows[slice(*self.bounds)]
         if self.patch is not None:
             self.db.setdefault("writes", []).append((rows[0]["id"] if rows else None, self.patch))
             for r in rows:
@@ -360,6 +422,42 @@ class BotTests(unittest.TestCase):
         self.assertEqual(got["unread"], [])
         self.assertNotIn("writes", db)
 
+    def test_late_activity_page_cannot_hide_do_not_call(self):
+        db = self.db()
+        db["dialer_activities"] = [{"id": i, "listing_slug": "slug-a", "outcome": "note_only"} for i in range(1000)]
+        db["dialer_activities"].append({"id": 1000, "listing_slug": "slug-a", "outcome": "do_not_call"})
+        got = collect(_Client(db), self.cards(db), today=TODAY)
+        self.assertIn("do_not_contact", got["results"]["a"]["codes"])
+
+    def test_suppressed_email_on_another_owner_card_blocks_trace(self):
+        db = self.db()
+        db["homeowner_requests_staging"][1] = row("b", parcel="028042  00021", route="research_hold", email="held@example.test")
+        db["outreach_suppressions"] = [{"email": "held@example.test", "reason": "manual"}]
+        got = collect(_Client(db), self.cards(db), today=TODAY)
+        self.assertIn("do_not_contact", got["results"]["a"]["codes"])
+
+    def test_context_change_during_reads_fails_closed_even_without_writes(self):
+        db = self.db()
+        execute = _Table.execute
+
+        def racing_read(query):
+            if query.name == "dialer_activities":
+                db["pretrace_context_state"][0]["generation"] = 8
+            return execute(query)
+
+        with mock.patch.object(_Table, "execute", racing_read):
+            got = collect(_Client(db), self.cards(db), today=TODAY)
+        self.assertIn("pretrace_context_changed", got["unread"])
+        self.assertIn("holds_unread", got["results"]["a"]["codes"])
+
+    def test_missing_requested_staging_row_is_not_silent_zero_yield(self):
+        db = self.db()
+        cards = self.cards(db)
+        db["homeowner_requests_staging"] = []
+        got = collect(_Client(db), cards, today=TODAY)
+        self.assertEqual(got["results"], {})
+        self.assertIn("homeowner_requests_staging", got["unread"])
+
     def test_failed_table_read_is_never_a_pass_or_a_removal(self):
         db = {**self.db(), "fail": {"dialer_activities"}}
         got = collect(_Client(db), self.cards(db), today=TODAY)
@@ -392,6 +490,37 @@ class BotTests(unittest.TestCase):
         out = write_results(client, got["rows"], got["results"])
         self.assertEqual((out["written"], sorted(out["conflict"])), ([], ["a", "b"]))
         self.assertNotIn("writes", db)
+
+
+class BotStatusTests(unittest.TestCase):
+    def test_incomplete_reads_or_writes_fail_run_and_health(self):
+        for unread, category, count, write in ((["dialer_activities"], None, 1, False),
+                                                (["pretrace_context_state"], None, 0, True),
+                                                ([], "failed", 1, True), ([], "conflict", 1, True),
+                                                ([], "written", 1, True), ([], "unchanged", 1, True),
+                                                ([], None, 0, False)):
+            with self.subTest(unread=unread, category=category, count=count, write=write):
+                got = {"unread": unread, "rows": [row()] if count else [],
+                       "results": {"a": {"queue": pc.VERIFY, "lane": "tax"}} if count else {}}
+                written = {k: (["a"] if k == category else []) for k in ("failed", "conflict", "written", "unchanged")}
+                bot = PretraceCheckBot()
+                with mock.patch("src.bots.pretrace_check_bot._supabase", return_value=object()), \
+                        mock.patch("src.bots.pretrace_check_bot.collect", return_value=got), \
+                        mock.patch("src.bots.pretrace_check_bot.write_results", return_value=written), \
+                        mock.patch.object(bot, "_report_health") as health:
+                    result = bot.run(write=write)
+                expected = "failed" if unread or category in {"failed", "conflict"} else "ok" if count else "zero_yield"
+                self.assertEqual(result["status"], expected)
+                self.assertEqual(bool(result["error"]), expected == "failed")
+                if write:
+                    self.assertEqual(health.call_args.kwargs["status"], expected)
+                else:
+                    health.assert_not_called()
+
+    def test_incomplete_check_exits_nonzero(self):
+        from src.bots.pretrace_check_bot import main
+        with mock.patch.object(PretraceCheckBot, "run", return_value={"status": "failed"}), mock.patch("builtins.print"):
+            self.assertEqual(main([]), 1)
 
 
 class WorklistOutputTests(unittest.TestCase):

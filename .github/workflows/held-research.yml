@@ -15,10 +15,12 @@ concurrency:
 jobs:
   research:
     # Enable only after the queue migration and first guarded run are verified.
-    if: vars.HELD_RESEARCH_ENABLED == '1'
+    if: github.ref == 'refs/heads/main' && vars.HELD_RESEARCH_ENABLED == '1'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
+      FALCO_PAID_DATA_ENABLED: "0"
+      FALCO_OUTREACH_ENABLED: "0"
       NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
     steps:
@@ -27,7 +29,9 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
-      - run: pip install -r requirements.txt
+      - run: |
+          python -m pip install --upgrade 'pip>=26.2.0'
+          python -m pip install -r requirements.txt
       - name: Research and requalify at most twenty tasks
         run: python -m src.bots.held_research_worker --write --limit 20 --out research-run.json
       - uses: actions/upload-artifact@v4

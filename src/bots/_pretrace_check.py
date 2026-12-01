@@ -414,9 +414,9 @@ def fingerprint(material: Dict[str, Any]) -> str:
 
 def material_facts(card: Dict[str, Any], row: Dict[str, Any], ctx: Dict[str, Any]) -> Dict[str, Any]:
     """The facts whose change forces a new evaluation: deadline, route, owner,
-    parcel, value and holds. Check dates are left out on purpose, so a daily
-    reread that finds the same thing does not count as a change; staleness is
-    handled by recheck_on instead."""
+    parcel, value and holds, including the provenance used to judge freshness
+    and conflicts. A corrected date or source must invalidate same-day reuse;
+    recheck_on handles aging when the evidence itself has not changed."""
     eco, dec, ast = _d(card.get("economics")), _d(card.get("decider")), _d(card.get("asset"))
     facts = _d(ctx.get("facts"))
     return {
@@ -425,16 +425,18 @@ def material_facts(card: Dict[str, Any], row: Dict[str, Any], ctx: Dict[str, Any
         "route": card.get("route"), "lane": card.get("lane"), "event_status": _d(card.get("event")).get("status"),
         "owner": {"card": sorted(str(n) for n in card.get("owner_names") or []), "decider": dec.get("name"),
                   "verified": bool(dec.get("verified")), "signer": dec.get("signer_tier") or dec.get("signer_verified"),
-                  "county": [list(pair) for pair in sorted({(r["owner"], _parcel_norm(card.get("county"), r["parcel"])) for r in county_records(row)})],
-                  "parties": sorted({p["name"] for p in other_named_parties(row, facts)})},
+                  "county": county_records(row),
+                  "parties": other_named_parties(row, facts)},
         "parcel": card.get("property_key") or ast.get("parcel") or ast.get("address"),
         "value": [eco.get("value"), eco.get("value_basis"), row.get("property_value"), row.get("property_value_source"), row.get("property_value_as_of")],
         "money": money_fields(card, row, facts),
         "hold": {"own": sorted((h["kind"], h["text"]) for h in row_holds(row, ctx)),
                  "group": sorted((h["kind"], h["text"], h.get("id") or "") for h in ctx.get("group_holds") or []),
-                 "siblings": sorted((s.get("id") or "", s.get("route") or "") for s in ctx.get("siblings") or []),
+                 "siblings": sorted(({k: s.get(k) for k in
+                                      ("id", "route", "route_reason", "same_property", "lane")}
+                                     for s in ctx.get("siblings") or []), key=lambda s: str(s["id"])),
                  "holds_read": sorted(ctx.get("unread") or []), "staging_status": row.get("staging_status"),
-                 "listing": _d(facts.get("listing")).get("status")},
+                 "listing": _d(facts.get("listing"))},
     }
 
 
@@ -533,6 +535,9 @@ def check_row(row: Dict[str, Any], ctx: Optional[Dict[str, Any]] = None, today: 
     if age is None:
         findings.append(_finding(VERIFY, "date_source_undated", f"The card does not say when {what} was last confirmed.",
                                  f"Whether {what} still stands today.", RECORD_CHECK, f"Reread {src_name}."))
+    elif age < 0:
+        findings.append(_finding(VERIFY, "date_source_future", f"The confirmation date {checked} is in the future.",
+                                 f"When {what} was actually confirmed.", RECORD_CHECK, f"Reread {src_name}."))
     elif age > max_age:
         findings.append(_finding(VERIFY, "date_source_stale", f"{what[0].upper() + what[1:]} was last confirmed {age} days ago ({checked}, {src_name}); "
                                  f"the limit is {max_age} days.", f"Whether {what} still stands today.", RECORD_CHECK,
@@ -544,10 +549,10 @@ def check_row(row: Dict[str, Any], ctx: Optional[Dict[str, Any]] = None, today: 
     card_names = [n for n in [*(card.get("owner_names") or []), dec.get("name")] if n]
     card_parcel = ast.get("parcel")
     records = county_records(row)
-    exact, off_parcel = [], []
+    exact, off_parcel, unknown_parcel = [], [], []
     for r in records:
         agree = parcels_agree(county, card_parcel, r["parcel"])
-        (off_parcel if agree is False else exact).append(r)
+        (exact if agree is True else off_parcel if agree is False else unknown_parcel).append(r)
     dec_date = _day(_d(dec.get("source")).get("date"))
     owner_date = max([r["date"] for r in exact if r["date"]] + ([dec_date] if dec_date else []), default=None)
     latest = [r for r in exact if r["date"] and r["date"] == max(x["date"] for x in exact if x["date"])] if any(r["date"] for r in exact) else exact
@@ -558,14 +563,14 @@ def check_row(row: Dict[str, Any], ctx: Optional[Dict[str, Any]] = None, today: 
         if matched == 0 and missing:
             changed = True
             newer = not dec_date or (r["date"] or "") >= dec_date
-            findings.append(_finding(REMOVE if newer and r["date"] else VERIFY, "owner_changed",
+            findings.append(_finding(REMOVE if newer and r["date"] and r["date"] <= today.isoformat() else VERIFY, "owner_changed",
                                      f"The county record ({r['key']}, {r['date'] or 'not dated'}) names \"{r['owner']}\" for this parcel; "
                                      f"the card names \"{dec.get('name')}\".", "Who owns the parcel today.", RECORD_CHECK, record_how))
         elif missing:
             findings.append(_finding(VERIFY, "co_owner_missing", f"The county record ({r['key']}, {r['date'] or 'not dated'}) prints \"{r['owner']}\"; "
                                      f"the card does not name {', '.join(missing)}.", f"Whether {', '.join(missing)} is a living co-owner who must sign.",
                                      RECORD_CHECK, "Read the vesting deed at the Register of Deeds for every owner named, then ask on the first call."))
-    if not exact and not dec_date:
+    if not owner_date or (unknown_parcel and not exact):
         findings.append(_finding(VERIFY, "owner_record_missing", "No dated county owner record for this parcel is on file.",
                                  "The current county owner of record for the exact parcel.", RECORD_CHECK, record_how))
     elif off_parcel and not exact:
@@ -574,7 +579,10 @@ def check_row(row: Dict[str, Any], ctx: Optional[Dict[str, Any]] = None, today: 
                                  "Which parcel the event is on, and its owner.", RECORD_CHECK, record_how))
     elif not changed:
         o_age = _age(owner_date, today)
-        if o_age is not None and o_age > OWNER_RECORD_MAX_AGE_DAYS:
+        if o_age is not None and o_age < 0:
+            findings.append(_finding(VERIFY, "owner_record_future", f"The county owner record date {owner_date} is in the future.",
+                                     "The actual date of the owner record.", RECORD_CHECK, record_how))
+        elif o_age is not None and o_age > OWNER_RECORD_MAX_AGE_DAYS:
             findings.append(_finding(VERIFY, "owner_record_stale", f"The county owner record was last read {o_age} days ago ({owner_date}); the limit is "
                                      f"{OWNER_RECORD_MAX_AGE_DAYS} days.", "The current county owner of record for the exact parcel.", RECORD_CHECK, record_how))
         elif owner_date:

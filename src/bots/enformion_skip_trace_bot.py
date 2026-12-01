@@ -36,6 +36,7 @@ from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from ._base import BotBase, _supabase
+from ._paid import PaidLookupBlocked, paid_run, qualified_trace_input
 
 try:
     import requests
@@ -115,6 +116,7 @@ class EnformionSkipTraceBot(BotBase):
     def scrape(self) -> List[Any]:
         return []
 
+    @paid_run
     def run(self) -> Dict[str, Any]:
         started = datetime.now(timezone.utc)
         self._report_health(
@@ -178,8 +180,12 @@ class EnformionSkipTraceBot(BotBase):
                     continue
 
                 try:
-                    person = self._enrich(ap_name, ap_password, name_parts, addr_parts)
+                    person = self._enrich(ap_name, ap_password, name_parts, addr_parts, client=client, row=row)
                     consecutive_errors = 0
+                except PaidLookupBlocked as exc:
+                    attempted -= 1
+                    self.logger.info("paid lookup held id=%s reason=%s", row["id"], exc)
+                    continue
                 except Exception as e:
                     api_errors += 1
                     consecutive_errors += 1
@@ -277,7 +283,7 @@ class EnformionSkipTraceBot(BotBase):
                     q = (
                         client.table(table)
                         .select(
-                            "id, property_address, owner_name_records, full_name, "
+                            "id, pipeline_lead_key, email, property_address, owner_name_records, full_name, "
                             "county, distress_type, trustee_sale_date, phone, "
                             "alternate_phones, phone_metadata"
                         )
@@ -339,8 +345,13 @@ class EnformionSkipTraceBot(BotBase):
     # ── API ───────────────────────────────────────────────────────────────
     def _enrich(
         self, ap_name: str, ap_password: str,
-        name_parts: Dict[str, str], addr_parts: Dict[str, str],
+        name_parts: Dict[str, str], addr_parts: Dict[str, str], *, client=None, row=None,
     ) -> Dict[str, Any]:
+        current = qualified_trace_input(client, row)
+        name_parts = _split_name(current.get("owner_name_records") or current.get("full_name") or "")
+        addr_parts = self._address_parts(current)
+        if not name_parts or not addr_parts:
+            raise PaidLookupBlocked("qualified_address_or_name_missing")
         url = os.environ.get("FALCO_ENFORMION_URL", ENFORMION_URL)
         resp = requests.post(
             url,

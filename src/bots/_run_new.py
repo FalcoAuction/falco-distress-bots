@@ -391,6 +391,7 @@ CRITICAL_BOTS = {
     "auto_promoter",
     "trustee_status_reaper",
     "decision_engine",
+    "pretrace_check",  # Never report success when the final spending gate failed.
 }
 
 # Quick review bots the budget gate does not skip. They keep the pilot review
@@ -404,7 +405,6 @@ QUICK_REVIEW_BOTS = {
     "land_review",
     "preforeclosure_review",
     "cre_review",
-    "pretrace_check",
 }
 QUICK_REVIEW_CAP = 120
 
@@ -622,7 +622,9 @@ def run_pipeline(
     ran = {b["bot"]: b["status"] for b in summary["bots"]}
     summary["critical_incomplete"] = sorted(
         n for n, _ in bots
-        if n in critical and ran.get(n) not in COMPLETE_STATUSES
+        if n in critical and ran.get(n) not in (
+            {"ok", "zero_yield"} if n == "pretrace_check" else COMPLETE_STATUSES
+        )
     )
     summary["elapsed_seconds"] = round(clock() - t0, 1)
     summary["finished_at"] = datetime.now(timezone.utc).isoformat()

@@ -10,6 +10,7 @@ import os
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
+from src.bots._paid import paid_data_enabled, require_paid_data
 from src.intelligence.brief_generator import generate_brief
 from src.enrichment.streetview import get_streetview_image_path
 
@@ -772,6 +773,7 @@ def _ai_narratives(fields: Dict[str, Any], api_key: str, model: str) -> Dict[str
         '{"exec_summary": "...", "valuation": "...", "risk": "..."}\n\nDATA:\n' + ctx
     )
 
+    require_paid_data()
     resp = _req.post(
         "https://api.openai.com/v1/chat/completions",
         headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
@@ -797,13 +799,13 @@ def _ai_narratives(fields: Dict[str, Any], api_key: str, model: str) -> Dict[str
 def generate_narratives(fields: Dict[str, Any]) -> Dict[str, str]:
     """
     Returns {exec_summary, valuation, risk} paragraphs.
-    Uses OpenAI when FALCO_OPENAI_API_KEY is set; otherwise deterministic templates.
+    Uses OpenAI only when both spend switches allow it and its key is set.
     FALCO_OPENAI_MODEL defaults to gpt-4o-mini.
     Never raises — falls back to templates on any AI failure.
     """
     api_key = os.getenv("FALCO_OPENAI_API_KEY", "").strip()
     model   = os.getenv("FALCO_OPENAI_MODEL", "gpt-4o-mini").strip() or "gpt-4o-mini"
-    if api_key:
+    if api_key and paid_data_enabled():
         try:
             return _ai_narratives(fields, api_key, model)
         except Exception as e:

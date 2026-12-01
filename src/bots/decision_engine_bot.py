@@ -73,6 +73,7 @@ from ._free_data import inventory_or_complaint_hold, johnson_board_research
 from ._warn_gate import is_tn_warn
 from ._land_qualification import land_gate
 from ._base import BotBase, _supabase
+from ._paid import PaidLookupBlocked, paid_data_enabled, paid_run, require_paid_data
 from ._field_confidence import (
     deep_merge_dict,
     equity_trust,
@@ -294,6 +295,8 @@ class DecisionEngineBot(BotBase):
         return []
 
     def _ensure_client(self) -> bool:
+        if not paid_data_enabled():
+            return False
         if self._client is not None:
             return True
         if OpenAI is None:
@@ -303,17 +306,24 @@ class DecisionEngineBot(BotBase):
         if not api_key:
             self.logger.error("OPENAI_API_KEY not set in env")
             return False
-        self._client = OpenAI(api_key=api_key)
+        # Retries must return through our spend guard, not happen inside the SDK.
+        self._client = OpenAI(api_key=api_key, max_retries=0)
         return True
 
+    @paid_run
     def run(self) -> Dict[str, Any]:
+        client = _supabase()
+        try:
+            require_paid_data(client)
+        except PaidLookupBlocked:
+            return {"name": self.name, "status": "parked_paid_data", "staged": 0,
+                    "duplicates": 0, "fetched": 0}
         started = datetime.now(timezone.utc)
         self._report_health(
             status="running", started_at=started, finished_at=None,
             fetched_count=0, parsed_count=0, staged_count=0, duplicate_count=0,
         )
 
-        client = _supabase()
         if client is None:
             self._report_health(
                 status="failed", started_at=started, finished_at=datetime.now(timezone.utc),
@@ -944,6 +954,8 @@ class DecisionEngineBot(BotBase):
         }
         if json_mode:
             kwargs["response_format"] = {"type": "json_object"}
+        # Recheck on every worker request and fallback attempt, including direct calls.
+        require_paid_data()
         try:
             resp = self._client.chat.completions.create(**kwargs)
         except Exception as e:

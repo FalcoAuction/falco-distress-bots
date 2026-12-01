@@ -18,7 +18,7 @@ from urllib.parse import urlsplit
 from dateutil.tz import gettz
 
 from ._base import _supabase
-from ._held_research import eligible, fingerprint, next_question, task, digest, card_for
+from ._held_research import eligible, fingerprint, next_question, task, digest, card_for, stable
 from ._held_research_sources import FreeCountySources, SourceUnavailable
 from ._cre_review import HAMILTON_TRUSTEE_URL, HAMILTON_ASSESSOR_URL
 from ._pilot_review import merge_review
@@ -76,6 +76,16 @@ class Researcher:
                                 for t in [tract(r)] if t}
         self.land_events = None
 
+    def events_for(self, row):
+        land = tract(row)
+        if not land:
+            return []
+        identity = tuple(land["identity"])
+        if self.land_events is None or identity not in self.land_identities:
+            self.land_identities.add(identity)
+            self.land_events = LandReviewBot().load_events(self.client, self.land_identities, self.today)
+        return list(self.land_events.get(identity, []))
+
     def source_version(self, row):
         # A changed county file reopens parked tasks; an unchanged file does not.
         if row.get("bot_source") != "hamilton_tax_delinquent" or card_for(row).get("lane") not in {"cre", "land"}:
@@ -85,14 +95,20 @@ class Researcher:
             for url in sorted(self.sources.allowed):
                 try:
                     response = self.sources.fetch(url)
-                    hashes.append((url, response.status_code, hashlib.sha256(response.content).hexdigest()))
+                    hashes.append((url, response.status_code, hashlib.sha256(response.content).hexdigest(),
+                                   response.headers.get("Last-Modified")))
                 except SourceUnavailable:
-                    # Outage is not new evidence. Keep the row-only fingerprint,
-                    # and workers record a bounded retry rather than withdrawal.
+                    # Outage is not new evidence. Defer claims until the source
+                    # bundle is complete; do not consume a row's retry budget.
                     self.versions["hamilton"] = None
                     return None
             self.versions["hamilton"] = digest(hashes)
-        return self.versions["hamilton"]
+        version = self.versions["hamilton"]
+        if version is not None and card_for(row).get("lane") == "land":
+            # A new independent staged event can resolve a land hold even if
+            # the county documents and the held row have not changed.
+            version = digest([version, sorted(digest(stable(e)) for e in self.events_for(row))])
+        return version
 
     def research(self, row):
         card = card_for(row)
@@ -118,8 +134,9 @@ class Researcher:
                 parcel = str((row.get("raw_payload") or {}).get("parcel") or "")
                 if not parcel or parcel.startswith("PER-"):
                     return {**result, "status": "human_required", "reason": "real_property_parcel_required"}
-                if not self.cre_loaded:
-                    self.cre_all = bot.hamilton_evidence(self.parcels | {parcel})
+                if not self.cre_loaded or parcel not in self.parcels:
+                    self.parcels.add(parcel)
+                    self.cre_all = bot.hamilton_evidence(self.parcels)
                     self.cre_loaded = True
                 ev = self.cre_all
                 if ev is None:
@@ -155,9 +172,7 @@ class Researcher:
                 if ev is None:
                     raise SourceUnavailable("county_evidence_unavailable")
                 identity = tuple(land["identity"])
-                if self.land_events is None:
-                    self.land_events = bot.load_events(self.client, self.land_identities | {identity}, self.today)
-                events = list(self.land_events.get(identity, []))
+                events = self.events_for(row)
                 stopped_hosts = {v["host"].removeprefix("www.") for k, v in STOPPED.items()
                                  if k != "memphis_daily_news:detail"}
                 # Historical notices stay in the evidence, but a stopped source
@@ -204,23 +219,16 @@ def run(client, *, write=False, limit=10, budget_seconds=600, today=None, resear
                 report["results"].append(researcher.research(by_id[item["lead_id"]]))
         return report
     # A document change, not the clock, wakes a previously exhausted search.
-    # On outages preserve the prior source version, so failures cannot reset
-    # the three-attempt budget or resurrect an unchanged dead end.
+    # The claim RPC cannot filter by source. If the source bundle is incomplete,
+    # defer the batch before taking any leases: repeated outages must not exhaust
+    # unchanged rows or attribute partial new evidence to an old source version.
     versions = {r["id"]: researcher.source_version(r) for r in rows}
-    old = {}
     failed_ids = [rid for rid, version in versions.items() if version is None]
-    for start in range(0, len(failed_ids), 100):
-        old.update({r["lead_id"]: r["fingerprint"] for r in client.table("held_research_tasks").select(
-            "lead_id,fingerprint").in_("lead_id", failed_ids[start:start + 100]).execute().data or []})
-    tasks = []
-    for row in rows:
-        version = versions[row["id"]]
-        if version is None:
-            prior = old.get(row["id"], "")
-            version = prior.split(":", 1)[1] if ":" in prior else ""
-        tasks.append(task(row, today, version))
-    client.rpc("enqueue_held_research", {"p_tasks": tasks}).execute()
-    for _ in range(min(max(limit, 1), 50)):
+    report["source_unavailable"] = failed_ids
+    if not failed_ids:
+        tasks = [task(row, today, versions[row["id"]]) for row in rows]
+        client.rpc("enqueue_held_research", {"p_tasks": tasks}).execute()
+    for _ in range(0 if failed_ids else min(max(limit, 1), 50)):
         if time.monotonic() - started >= budget_seconds:
             break
         claimed = client.rpc("claim_held_research", {"p_limit": 1}).execute().data or []
@@ -229,9 +237,16 @@ def run(client, *, write=False, limit=10, budget_seconds=600, today=None, resear
         claim = claimed[0]
         current = load_rows(client, [claim["lead_id"]])
         if not current:
+            report["results"].append({"lead_id": claim["lead_id"], "status": "retry",
+                                      "reason": "claimed_row_unread", "finish": None})
             continue  # Never manufacture evidence for an unreadable row; the lease expires.
         row = current[0]
-        if fingerprint(row).split(":", 1)[0] != claim["fingerprint"].split(":", 1)[0]:
+        version = researcher.source_version(row) if eligible(row) else ""
+        if not eligible(row):
+            result = researcher.research(row)
+        elif version is None:
+            result = {"status": "retry", "reason": "source_unavailable_not_withdrawn", "patch": {}}
+        elif fingerprint(row, version) != claim["fingerprint"]:
             result = {"status": "retry", "reason": "material_facts_changed", "patch": {}}
         else:
             try:
@@ -244,15 +259,15 @@ def run(client, *, write=False, limit=10, budget_seconds=600, today=None, resear
         finished = client.rpc("finish_held_research", {"p_lead_id": row["id"], "p_token": claim["lease_token"],
             "p_fingerprint": claim["fingerprint"], "p_result": result, "p_status": result["status"],
             "p_expected_generation": row.get("pretrace_generation"), "p_patch": patch}).execute().data
-        actual_status = finished.get("status", result["status"]) if isinstance(finished, dict) else "retry"
+        actual_status = finished.get("status", "retry") if isinstance(finished, dict) else "retry"
         report["results"].append({"lead_id": row["id"], "status": actual_status, "reason": result["reason"],
                                   "finish": finished, "research": result})
     # Existing CAS check includes all sibling cards and CRM holds. Saving a
     # first-trace card here does not authorize outreach or spend.
-    checked = collect(client, fetch_cards(client), today=today)
+    checked = collect(client, [], today=today, refresh_cards=True)
     report["qualification"] = write_results(client, checked["rows"], checked["results"])
     report["unread"] = checked["unread"]
-    report["needs_attention"] = bool(checked["unread"] or report["qualification"].get("failed")
+    report["needs_attention"] = bool(failed_ids or checked["unread"] or report["qualification"].get("failed")
         or report["qualification"].get("conflict") or any(not (isinstance(r.get("finish"), dict)
             and r["finish"].get("ok")) for r in report["results"]))
     return report

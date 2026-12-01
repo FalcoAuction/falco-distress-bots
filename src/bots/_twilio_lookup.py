@@ -19,7 +19,7 @@ Pattern:
         existing = (lead.get("phone_metadata") or {}).get("twilio_lookup") or {}
         if is_lookup_stale(existing):
             try:
-                payload = lookup_phone(twilio, e164)
+                payload = lookup_phone(twilio, e164, database=database, row=lead)
                 # payload includes line_type, carrier_name, valid, checked_at
             except Exception:
                 pass  # graceful degradation
@@ -34,6 +34,8 @@ import os
 import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
+
+from ._paid import PaidLookupBlocked, paid_data_enabled, qualified_trace_input
 
 try:
     from twilio.rest import Client as TwilioClient
@@ -57,7 +59,7 @@ def get_twilio_client() -> Optional[Any]:
     Callers should treat None as "skip Twilio gracefully" rather than
     error out.
     """
-    if TwilioClient is None:
+    if TwilioClient is None or not paid_data_enabled():
         return None
     sid = os.environ.get("TWILIO_ACCOUNT_SID", "").strip()
     token = os.environ.get("TWILIO_AUTH_TOKEN", "").strip()
@@ -92,13 +94,16 @@ def is_lookup_stale(lookup_meta: Any) -> bool:
     return (datetime.now(timezone.utc) - dt) > timedelta(days=LOOKUP_TTL_DAYS)
 
 
-def lookup_phone(twilio_client: Any, phone_e164: str) -> Dict[str, Any]:
+def lookup_phone(twilio_client: Any, phone_e164: str, *, database=None, row=None) -> Dict[str, Any]:
     """Synchronously fetch line_type_intelligence for one phone.
 
     Raises on Twilio error so callers can decide whether to record the
     failure shape (same dict structure as success but valid=False).
-    Use `lookup_phone_safe` if you don't want exceptions.
+    Eligibility refusals always raise; `lookup_phone_safe` handles provider errors.
     """
+    current = qualified_trace_input(database, row)
+    if not phone_e164 or normalize_phone_e164(current.get("phone")) != phone_e164:
+        raise PaidLookupBlocked("qualified_phone_missing_or_changed")
     result = twilio_client.lookups.v2.phone_numbers(phone_e164).fetch(
         fields="line_type_intelligence"
     )
@@ -121,15 +126,18 @@ def lookup_phone(twilio_client: Any, phone_e164: str) -> Dict[str, Any]:
     }
 
 
-def lookup_phone_safe(twilio_client: Any, phone_e164: str) -> Dict[str, Any]:
-    """Like lookup_phone but never raises. Returns a payload either way.
+def lookup_phone_safe(twilio_client: Any, phone_e164: str, *, database=None, row=None) -> Dict[str, Any]:
+    """Like lookup_phone but caches provider failures, never eligibility refusals.
 
     On Twilio API failure returns a payload with valid=False and the
     error fields filled. Suitable for caching so we don't retry the
     same bad number every cron.
     """
     try:
-        return lookup_phone(twilio_client, phone_e164)
+        return lookup_phone(twilio_client, phone_e164, database=database, row=row)
+    except PaidLookupBlocked:
+        # An eligibility refusal is not evidence that the phone failed lookup.
+        raise
     except TwilioRestException as e:
         logger.warning(f"twilio lookup error {phone_e164}: {e.code} {e.msg}")
         return {
