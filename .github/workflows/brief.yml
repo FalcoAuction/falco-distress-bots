@@ -2,8 +2,8 @@ name: Falco Morning Brief
 
 # One short plain-text email a day about the pilot worklist
 # (src.bots.morning_brief). Plain code, no model call, a handful of light
-# database reads. Never fails the job: a brief that cannot be built is
-# itself a two-line email.
+# database reads. Build or delivery failures fail the job visibly; a
+# brief that cannot be built also attempts a two-line diagnostic email.
 
 on:
   workflow_dispatch:

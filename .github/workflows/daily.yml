@@ -153,7 +153,7 @@ jobs:
           restore-keys: comptroller-statewide-v2-
 
       - name: Restore debtor-match progress (small, saved every run)
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: data/comptroller/debtor_tried.json
           key: comptroller-tried-${{ github.run_id }}
@@ -198,6 +198,13 @@ jobs:
         with:
           path: data/candidate_cursors
           key: candidate-cursors-${{ github.run_id }}
+
+      - name: Save debtor-match progress even when alert delivery fails
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: data/comptroller/debtor_tried.json
+          key: comptroller-tried-${{ github.run_id }}
 
       - name: Upload run status artifacts
         if: always()

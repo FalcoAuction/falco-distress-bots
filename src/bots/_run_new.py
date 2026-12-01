@@ -391,6 +391,7 @@ CRITICAL_BOTS = {
     "auto_promoter",
     "trustee_status_reaper",
     "decision_engine",
+    "pretrace_check",  # Never report success when the final spending gate failed.
 }
 
 # Quick review bots the budget gate does not skip. They keep the pilot review
@@ -404,7 +405,6 @@ QUICK_REVIEW_BOTS = {
     "land_review",
     "preforeclosure_review",
     "cre_review",
-    "pretrace_check",
 }
 QUICK_REVIEW_CAP = 120
 

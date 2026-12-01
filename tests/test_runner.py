@@ -202,9 +202,25 @@ class RunPipelineTests(unittest.TestCase):
 
     def test_shipped_quick_review_list(self):
         self.assertEqual(_run_new.QUICK_REVIEW_BOTS,
-                         {"cheatham_tax_sale", "land_review", "preforeclosure_review", "cre_review", "pretrace_check"})
+                         {"cheatham_tax_sale", "land_review", "preforeclosure_review", "cre_review"})
         self.assertTrue(_run_new.QUICK_REVIEW_BOTS.isdisjoint(_run_new.CRITICAL_BOTS))
         self.assertTrue(_run_new.QUICK_REVIEW_BOTS <= {n for n, _ in _run_new.NEW_BOTS})
+
+    def test_final_pretrace_failure_makes_default_pipeline_incomplete(self):
+        clock = FakeClock()
+        for status in ("failed", "timed_out", "crashed"):
+            with self.subTest(status=status):
+                summary = run_pipeline([("pretrace_check", self._bot(clock, 1, status=status))],
+                                       budget_seconds=1000, clock=clock, summary_path=None)
+                self.assertEqual(summary["critical_incomplete"], ["pretrace_check"])
+
+    def test_final_pretrace_runs_after_budget_is_spent(self):
+        clock = FakeClock()
+        summary = run_pipeline([("auto_promoter", self._bot(clock, 100)),
+                                ("pretrace_check", self._bot(clock, 1))],
+                               budget_seconds=90, clock=clock, summary_path=None)
+        self.assertEqual([b["status"] for b in summary["bots"]], ["ok", "ok"])
+        self.assertEqual(summary["critical_incomplete"], [])
 
     def test_paid_bots_are_parked_unless_enabled(self):
         import os
