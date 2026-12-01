@@ -362,12 +362,15 @@ class StoredResultTests(unittest.TestCase):
 class _Table:
     def __init__(self, db, name):
         self.db, self.name, self.filters, self.patch = db, name, [], None
+        self.bounds = (0, db.get("page_cap", 1000))
 
     def select(self, *_a, **_k): return self
     def limit(self, *_a): return self
     def update(self, patch): self.patch = patch; return self
     def eq(self, col, val): self.filters.append((col, val)); return self
     def in_(self, col, vals): self.filters.append((col, list(vals))); return self
+    def order(self, *_a): return self
+    def range(self, start, end): self.bounds = (start, end + 1); return self
 
     def execute(self):
         if self.name in self.db.get("fail", ()):
@@ -377,6 +380,7 @@ class _Table:
             if "->" in col or col == "raw_payload":
                 continue
             rows = [r for r in rows if (r.get(col) in val if isinstance(val, list) else r.get(col) == val)]
+        rows = rows[slice(*self.bounds)]
         if self.patch is not None:
             self.db.setdefault("writes", []).append((rows[0]["id"] if rows else None, self.patch))
             for r in rows:
@@ -417,6 +421,42 @@ class BotTests(unittest.TestCase):
         self.assertEqual({k: v["queue"] for k, v in got["results"].items()}, {"a": pc.VERIFY, "b": pc.VERIFY})
         self.assertEqual(got["unread"], [])
         self.assertNotIn("writes", db)
+
+    def test_late_activity_page_cannot_hide_do_not_call(self):
+        db = self.db()
+        db["dialer_activities"] = [{"id": i, "listing_slug": "slug-a", "outcome": "note_only"} for i in range(1000)]
+        db["dialer_activities"].append({"id": 1000, "listing_slug": "slug-a", "outcome": "do_not_call"})
+        got = collect(_Client(db), self.cards(db), today=TODAY)
+        self.assertIn("do_not_contact", got["results"]["a"]["codes"])
+
+    def test_suppressed_email_on_another_owner_card_blocks_trace(self):
+        db = self.db()
+        db["homeowner_requests_staging"][1] = row("b", parcel="028042  00021", route="research_hold", email="held@example.test")
+        db["outreach_suppressions"] = [{"email": "held@example.test", "reason": "manual"}]
+        got = collect(_Client(db), self.cards(db), today=TODAY)
+        self.assertIn("do_not_contact", got["results"]["a"]["codes"])
+
+    def test_context_change_during_reads_fails_closed_even_without_writes(self):
+        db = self.db()
+        execute = _Table.execute
+
+        def racing_read(query):
+            if query.name == "dialer_activities":
+                db["pretrace_context_state"][0]["generation"] = 8
+            return execute(query)
+
+        with mock.patch.object(_Table, "execute", racing_read):
+            got = collect(_Client(db), self.cards(db), today=TODAY)
+        self.assertIn("pretrace_context_changed", got["unread"])
+        self.assertIn("holds_unread", got["results"]["a"]["codes"])
+
+    def test_missing_requested_staging_row_is_not_silent_zero_yield(self):
+        db = self.db()
+        cards = self.cards(db)
+        db["homeowner_requests_staging"] = []
+        got = collect(_Client(db), cards, today=TODAY)
+        self.assertEqual(got["results"], {})
+        self.assertIn("homeowner_requests_staging", got["unread"])
 
     def test_failed_table_read_is_never_a_pass_or_a_removal(self):
         db = {**self.db(), "fail": {"dialer_activities"}}

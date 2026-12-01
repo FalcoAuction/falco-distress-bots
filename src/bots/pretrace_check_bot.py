@@ -98,6 +98,8 @@ def collect(client, cards: List[Dict[str, Any]], facts: Optional[Dict[str, Any]]
     for chunk in _chunks([c["id"] for c in first], 40):
         rows += client.table(TABLE).select(ROW_FIELDS).in_("id", chunk).execute().data or []
     rows = sorted((r for r in rows if isinstance((r.get("raw_payload") or {}).get("pilot_review"), dict)), key=lambda r: str(r["id"]))
+    if {c["id"] for c in first} - {r["id"] for r in rows}:
+        unread.append(TABLE)
     parts_of = {r["id"]: _owner_parts(rekey(r["raw_payload"]["pilot_review"], r.get("county")).get("owner_group_key")) for r in rows}
     wanted = {p for parts in parts_of.values() for p in parts}
     # Other records of the same owners (any lane, any route): their CRM rows count as holds too.
@@ -115,7 +117,16 @@ def collect(client, cards: List[Dict[str, Any]], facts: Optional[Dict[str, Any]]
         out: List[Dict[str, Any]] = []
         try:
             for chunk in _chunks(values, 80):
-                out += client.table(table).select(cols).in_(key, chunk).execute().data or []
+                start = 0
+                while True:
+                    query = client.table(table).select(cols).in_(key, chunk).order(key)
+                    if table == "dialer_activities":
+                        query = query.order("id")
+                    page = query.range(start, start + 199).execute().data or []
+                    out += page
+                    if len(page) < 200:
+                        break
+                    start += 200
         except Exception as exc:        # a failed read is an unknown, never a clean bill
             unread.append(table)
             if log:
@@ -123,8 +134,12 @@ def collect(client, cards: List[Dict[str, Any]], facts: Optional[Dict[str, Any]]
             return []
         return out
 
-    missing = sorted(rid for rid, o in others.items() if o["slug"] is None)     # cards read without the CRM key
-    for r in read(TABLE, "id,pipeline_lead_key", "id", missing):
+    # Other owner records can carry a suppressed email even when their CRM
+    # workflow is empty. Read the row, not just its slug, to propagate that hold.
+    other_rows = {r["id"]: r for r in read(TABLE, ROW_FIELDS, "id", sorted(others))}
+    if set(others) - set(other_rows):
+        unread.append(TABLE)
+    for r in other_rows.values():
         slug_of[r["id"]] = r.get("pipeline_lead_key")
     slugs = sorted({s for s in slug_of.values() if s})
     workflow = {w["listing_slug"]: w for w in read(
@@ -138,8 +153,19 @@ def collect(client, cards: List[Dict[str, Any]], facts: Optional[Dict[str, Any]]
     live = {h["pipeline_lead_key"]: h for h in read(
         "homeowner_requests", "id,pipeline_lead_key,status,last_contacted_at,skiptrace_fetched_at,sale_status:phone_metadata->sale_status",
         "pipeline_lead_key", slugs)}
-    emails = sorted({str(r["email"]).strip().lower() for r in rows if r.get("email")})
+    emails = sorted({str(r["email"]).strip().lower() for r in [*rows, *other_rows.values()] if r.get("email")})
     suppressed = {s["email"]: s.get("reason") for s in read("outreach_suppressions", "email,reason", "email", emails)} if emails else {}
+
+    # Reads span multiple requests. A concurrent hold or identity update makes
+    # this batch incomplete even for a dry-run caller that never reaches CAS.
+    try:
+        state = client.table("pretrace_context_state").select("generation").eq("singleton", True).limit(1).execute().data or []
+        if not state or not isinstance(state[0].get("generation"), int):
+            raise ValueError("Missing pretrace context revision")
+        if state[0]["generation"] != context_generation:
+            unread.append("pretrace_context_changed")
+    except Exception:
+        unread.append("pretrace_context_state")
 
     contexts: Dict[str, Dict[str, Any]] = {}
     for rid, slug in slug_of.items():
@@ -148,6 +174,7 @@ def collect(client, cards: List[Dict[str, Any]], facts: Optional[Dict[str, Any]]
                "facts": facts.get(rid) or {}}
         if rid in others:
             ctx["owner_parts"] = others[rid]["owner_parts"]
+            ctx["row"] = other_rows.get(rid)
         contexts[rid] = ctx
     results = check_all(rows, contexts, cards, today, CRM, fresh)
     return {"results": results, "rows": rows, "cards": cards, "unread": sorted(set(unread))}
