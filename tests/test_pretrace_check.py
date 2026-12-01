@@ -14,6 +14,7 @@ import tempfile
 import unittest
 from datetime import date
 from pathlib import Path
+from unittest import mock
 
 os.environ["NEXT_PUBLIC_SUPABASE_URL"] = ""
 os.environ["SUPABASE_SERVICE_ROLE_KEY"] = ""
@@ -22,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.bots import _pretrace_check as pc  # noqa: E402
 from src.bots._pilot_review import build_review, debt, source  # noqa: E402
 from src.bots.pilot_worklist import COLUMNS, PRETRACE_COLUMNS, PRETRACE_CSV, build_worklist, write_outputs  # noqa: E402
-from src.bots.pretrace_check_bot import collect, write_results  # noqa: E402
+from src.bots.pretrace_check_bot import PretraceCheckBot, collect, write_results  # noqa: E402
 
 TODAY = date(2026, 11, 24)
 SRC = source("Shelby County Trustee realty bill", "https://example.test/bill", "2026-11-23")
@@ -449,6 +450,37 @@ class BotTests(unittest.TestCase):
         out = write_results(client, got["rows"], got["results"])
         self.assertEqual((out["written"], sorted(out["conflict"])), ([], ["a", "b"]))
         self.assertNotIn("writes", db)
+
+
+class BotStatusTests(unittest.TestCase):
+    def test_incomplete_reads_or_writes_fail_run_and_health(self):
+        for unread, category, count, write in ((["dialer_activities"], None, 1, False),
+                                                (["pretrace_context_state"], None, 0, True),
+                                                ([], "failed", 1, True), ([], "conflict", 1, True),
+                                                ([], "written", 1, True), ([], "unchanged", 1, True),
+                                                ([], None, 0, False)):
+            with self.subTest(unread=unread, category=category, count=count, write=write):
+                got = {"unread": unread, "rows": [row()] if count else [],
+                       "results": {"a": {"queue": pc.VERIFY, "lane": "tax"}} if count else {}}
+                written = {k: (["a"] if k == category else []) for k in ("failed", "conflict", "written", "unchanged")}
+                bot = PretraceCheckBot()
+                with mock.patch("src.bots.pretrace_check_bot._supabase", return_value=object()), \
+                        mock.patch("src.bots.pretrace_check_bot.collect", return_value=got), \
+                        mock.patch("src.bots.pretrace_check_bot.write_results", return_value=written), \
+                        mock.patch.object(bot, "_report_health") as health:
+                    result = bot.run(write=write)
+                expected = "failed" if unread or category in {"failed", "conflict"} else "ok" if count else "zero_yield"
+                self.assertEqual(result["status"], expected)
+                self.assertEqual(bool(result["error"]), expected == "failed")
+                if write:
+                    self.assertEqual(health.call_args.kwargs["status"], expected)
+                else:
+                    health.assert_not_called()
+
+    def test_incomplete_check_exits_nonzero(self):
+        from src.bots.pretrace_check_bot import main
+        with mock.patch.object(PretraceCheckBot, "run", return_value={"status": "failed"}), mock.patch("builtins.print"):
+            self.assertEqual(main([]), 1)
 
 
 class WorklistOutputTests(unittest.TestCase):

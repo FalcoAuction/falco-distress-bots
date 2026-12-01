@@ -216,6 +216,10 @@ class PretraceCheckBot(BotBase):
         except Exception as exc:
             error = f"{type(exc).__name__}: {exc}\n{tb.format_exc()}"
             self.logger.error(f"FAILED: {exc}")
+        if not error and (got["unread"] or written.get("failed") or written.get("conflict")):
+            error = (f"Incomplete pretrace check: unread={','.join(got['unread']) or 'none'}; "
+                     f"failed_writes={len(written.get('failed', []))}; conflicts={len(written.get('conflict', []))}")
+            self.logger.error(error)
         stats = summarize(got["results"])
         status = "failed" if error else "ok" if got["results"] else "zero_yield"
         if write:
