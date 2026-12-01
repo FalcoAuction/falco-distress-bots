@@ -27,7 +27,9 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
-      - run: pip install -r requirements.txt
+      - run: |
+          python -m pip install --upgrade 'pip>=26.2.0'
+          python -m pip install -r requirements.txt
       - name: Research and requalify at most twenty tasks
         run: python -m src.bots.held_research_worker --write --limit 20 --out research-run.json
       - uses: actions/upload-artifact@v4

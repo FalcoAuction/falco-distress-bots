@@ -44,7 +44,9 @@ jobs:
         # Same requirements as the daily pipeline, without the browser
         # binaries: the brief makes no outside requests but the database
         # and the email API.
-        run: pip install -r requirements.txt
+        run: |
+          python -m pip install --upgrade 'pip>=26.2.0'
+          python -m pip install -r requirements.txt
 
       - name: Send the morning brief
         run: python -m src.bots.morning_brief
