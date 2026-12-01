@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from ..notion_client import build_extra_properties, extract_page_fields, query_database, update_lead
 from ..settings import get_dts_window, is_allowed_county
 from .attom_client import AttomClient, AttomError
+from ..bots._paid import PaidLookupBlocked, require_paid_data
 from ..gating.convertibility import is_institutional
 
 DEBUG = os.getenv("FALCO_ENRICH_DEBUG", "").strip() not in ("", "0", "false", "False")
@@ -316,6 +317,10 @@ def _mark_institutional_skip(page_id: str, *, reason: Dict[str, str], now: datet
 # =========================================================
 
 def run() -> Dict[str, int]:
+    try:
+        require_paid_data()
+    except PaidLookupBlocked:
+        return {"enriched_count": 0, "skipped_paid_data_disabled": 1}
     api_key = os.getenv("FALCO_ATTOM_API_KEY", "").strip()
     if not api_key:
         print("[ATTOM] No FALCO_ATTOM_API_KEY set. Skipping ATTOM enrichment (safe no-op).")
