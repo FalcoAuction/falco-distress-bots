@@ -9,6 +9,7 @@ FALCO_PAID_DATA_ENABLED=1.
 from __future__ import annotations
 
 import os
+from functools import wraps
 
 PAID_BOTS = frozenset({
     "middle_tn_skiptrace",      # BatchData skip trace
@@ -22,3 +23,19 @@ PAID_BOTS = frozenset({
 
 def paid_data_enabled() -> bool:
     return os.environ.get("FALCO_PAID_DATA_ENABLED", "").strip() == "1"
+
+
+def paid_run(run):
+    """Enforce the spend switch even when a bot is invoked outside the runner."""
+    @wraps(run)
+    def guarded(self, *args, **kwargs):
+        # Funding data lookups never authorizes the retired bulk dial probe.
+        # Re-enabling calls requires a separate reviewed outreach implementation.
+        if self.name == "middle_tn_dial_probe":
+            return {"name": self.name, "status": "parked_outreach", "staged": 0,
+                    "duplicates": 0, "fetched": 0}
+        if not paid_data_enabled():
+            return {"name": self.name, "status": "parked_paid_data", "staged": 0,
+                    "duplicates": 0, "fetched": 0}
+        return run(self, *args, **kwargs)
+    return guarded

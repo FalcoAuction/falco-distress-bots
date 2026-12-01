@@ -36,6 +36,7 @@ from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from ._base import BotBase, _supabase
+from ._paid import paid_run
 
 try:
     import requests
@@ -115,6 +116,7 @@ class EnformionSkipTraceBot(BotBase):
     def scrape(self) -> List[Any]:
         return []
 
+    @paid_run
     def run(self) -> Dict[str, Any]:
         started = datetime.now(timezone.utc)
         self._report_health(

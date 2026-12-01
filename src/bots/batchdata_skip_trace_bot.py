@@ -39,6 +39,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from ._warn_gate import is_tn_warn
 from ._land_qualification import GATE_FIELDS, land_gate
 from ._base import BotBase, _supabase
+from ._paid import paid_run
 from ._provenance import record_field
 
 try:
@@ -174,6 +175,7 @@ class BatchDataSkipTraceBot(BotBase):
     def scrape(self) -> List[Any]:
         return []
 
+    @paid_run
     def run(self) -> Dict[str, Any]:
         started = datetime.now(timezone.utc)
         self._report_health(
