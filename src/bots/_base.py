@@ -537,9 +537,13 @@ class BotBase:
                         .select(staging_columns)
                         .eq("bot_source", source)
                         .in_("pipeline_lead_key", keys)
+                        .limit(5000)
                     )
                     pending = {}
-                    for record in lookup.execute().data or []:
+                    records = lookup.execute().data or []
+                    if len(records) >= 5000:
+                        raise RuntimeError("staging identity lookup reached safety cap")
+                    for record in records:
                         pending.setdefault(record["pipeline_lead_key"], []).append(record)
                 except Exception as e:
                     # Can't tell what's new. Skip the chunk rather than
@@ -549,9 +553,12 @@ class BotBase:
                     continue
 
                 def live_matches():
-                    return (client.table("homeowner_requests")
+                    records = (client.table("homeowner_requests")
                             .select(columns + ",sale_date_last_seen_at" if direct_list else columns)
-                            .eq("source", "bot").in_("pipeline_lead_key", keys).execute().data or [])
+                            .eq("source", "bot").in_("pipeline_lead_key", keys).limit(5000).execute().data or [])
+                    if len(records) >= 5000:
+                        raise RuntimeError("live identity lookup reached safety cap")
+                    return records
 
                 # Terminal/manual copies win. Reopening updates the existing row.
                 protected = {key for key, records in pending.items()

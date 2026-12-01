@@ -143,6 +143,8 @@ from . import auto_promoter_bot
 from . import tn_lis_pendens_bot
 from . import fl_hillsborough_clerk_bot
 from . import fl_pinellas_clerk_bot
+from . import fl_citrus_clerk_bot
+from . import fl_miami_tax_bot
 from . import fl_code_enforcement_bot
 from . import fl_sunbiz_bot
 from . import fl_roll_enricher_bot
@@ -260,6 +262,8 @@ NEW_BOTS = [
     ("fl_hillsborough_clerk", fl_hillsborough_clerk_bot.run),
     # Pinellas Clerk daily files; automated download OK'd in writing 2026-11-17.
     ("fl_pinellas_clerk", fl_pinellas_clerk_bot.run),
+    ("fl_citrus_clerk", fl_citrus_clerk_bot.run),  # default-off expansion
+    ("fl_miami_tax", fl_miami_tax_bot.run),  # bounded historical tax research, default off
     ("fl_code_enforcement", fl_code_enforcement_bot.run),
     ("fl_sunbiz", fl_sunbiz_bot.run),
     # TN marina-lien / abandoned-vessel notices: owner, registration,

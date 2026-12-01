@@ -26,7 +26,7 @@ class BrockScottRepeatTests(unittest.TestCase):
             if name == "live" and live_only:
                 data.update(live_only)
             lookup = table.select.return_value
-            lookup.eq.return_value = lookup.in_.return_value = lookup
+            lookup.eq.return_value = lookup.in_.return_value = lookup.limit.return_value = lookup
             lookup.execute.return_value.data = [data]
             update = table.update.return_value
             update.eq.return_value = update.filter.return_value = update.is_.return_value = update

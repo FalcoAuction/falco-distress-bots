@@ -33,6 +33,7 @@ from typing import Any, Dict, List
 from ._base import BotBase, LeadPayload
 from ._fl_clerk import civil_case, group_cases, probate_case, read_rows
 from ._fl_pinellas import civil_rows, file_day, probate_rows, read_probate
+from ._fl_expansion import cached_roll, enabled, review_case
 
 BASE = "https://publicfiles.mypinellasclerk.gov/download"
 DIRS = (("CIVIL/NEW_CASE_FILINGS_DAILY", "CivilNewFilingsDaily_"),
@@ -92,6 +93,17 @@ class FlPinellasClerkBot(BotBase):
         return [f"{BASE}/{folder}/{n}" for n in newest]
 
     def _lead(self, c: Dict[str, Any], url: str) -> LeadPayload:
+        lead = self._legacy_lead(c, url)
+        if not enabled():
+            return lead
+        roll = cached_roll()
+        try:
+            return review_case(lead, c, roll)
+        finally:
+            if roll:
+                roll.db.close()
+
+    def _legacy_lead(self, c: Dict[str, Any], url: str) -> LeadPayload:
         key = self.make_lead_key(self.name, c["case_number"])
         raw = {"source": "pinellas_clerk_daily", "state": "FL", "county": "pinellas", "file": url, **c}
         if c["kind"] == "probate":

@@ -39,6 +39,7 @@ LIST_API = PORTAL + "/_api/web/GetFolderByServerRelativeUrl('{folder}')/Files?$s
 TARGET_COUNTIES: Dict[str, int] = {
     "miami-dade": 23, "broward": 16, "palm beach": 60, "hillsborough": 39, "orange": 58,
     "pinellas": 62, "duval": 26, "lee": 46, "collier": 21, "sarasota": 68,
+    "citrus": 19,
 }
 CO_NAME = {v: k for k, v in TARGET_COUNTIES.items()}
 PORTAL_NAME = {"miami-dade": "Dade"}
@@ -273,7 +274,9 @@ class FlRoll:
         if not keys:
             return []
         ck = county_key(county)
-        q = (f"SELECT * FROM parcel WHERE owner_key IN ({','.join('?' * len(keys))})"
+        # SQLite otherwise selects parcel_pid(co_no, parcel_id) and scans the
+        # entire county for every owner. This index exists in SCHEMA.
+        q = (f"SELECT * FROM parcel INDEXED BY parcel_owner WHERE owner_key IN ({','.join('?' * len(keys))})"
              + (" AND co_no = ?" if ck else "") + f" ORDER BY jv DESC LIMIT {int(limit)}")
         rows = [dict(r) for r in self.db.execute(q, (*keys, TARGET_COUNTIES[ck]) if ck else keys)]
         return [r for r in rows if name_compatible(name, r["own_name"])]

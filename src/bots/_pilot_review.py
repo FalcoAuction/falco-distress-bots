@@ -195,6 +195,7 @@ def build_review(
     county: Any,
     owner_names: Any = None,
     today: Optional[date] = None,
+    state: str = "TN",
 ) -> Dict[str, Any]:
     """Validate and assemble one review card.
 
@@ -254,9 +255,9 @@ def build_review(
         "version": VERSION, "lane": lane, "route": route, "route_reason": route_reason.strip(),
         # Names as sourced, kept so the owner key can be recomputed if the rule improves.
         "owner_names": [names_in] if isinstance(names_in, str) else [str(n) for n in (names_in or []) if n],
-        "county": _county(county),
-        "owner_group_key": owner_group_key(names_in, county),
-        "property_key": property_key(county, ast["parcel"], ast["address"]),
+        "county": _county(county), "state": state.upper(),
+        "owner_group_key": owner_group_key(names_in, county, state=state),
+        "property_key": property_key(county, ast["parcel"], ast["address"], state=state),
         "event": ev, "asset": ast, "decider": dec, "economics": eco, "availability": av,
         "reviewed_by": reviewed_by, "reviewed_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }
@@ -269,8 +270,9 @@ def rekey(card: Dict[str, Any], county: Any = None) -> Dict[str, Any]:
     c = card.get("county") or county
     names = card.get("owner_names") or (card.get("decider") or {}).get("name")
     asset = card.get("asset") or {}
-    return {**card, "owner_group_key": owner_group_key(names, c) if c else card.get("owner_group_key"),
-            "property_key": (property_key(c, asset.get("parcel"), asset.get("address")) if c else None)
+    state = card.get("state") or "TN"
+    return {**card, "owner_group_key": owner_group_key(names, c, state=state) if c else card.get("owner_group_key"),
+            "property_key": (property_key(c, asset.get("parcel"), asset.get("address"), state=state) if c else None)
             or card.get("property_key")}
 
 
