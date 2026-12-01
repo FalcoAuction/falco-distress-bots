@@ -3,9 +3,11 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import io
 import os
 import sys
 import unittest
+import zipfile
 from datetime import date, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -146,9 +148,19 @@ class PolicyTests(OfflineTest):
                                          and not manual and status != "rejected")
 
 
-def response(status=200, body=b"county evidence", **headers):
+def county_archive(csv_text=None):
+    csv_text = csv_text if csv_text is not None else (
+        "Map,Group,Parcel,Bill Year,Owner Name 1,Current County Owed,Current Mun Owed,Current Stw Owed,E and R Pickup Owed,Grand Totals\n"
+        "168O,A,013,2023,MILLER CHARLES,100000,0,0,0,100000\n")
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("county.csv", csv_text)
+    return buffer.getvalue()
+
+
+def response(status=200, body=None, **headers):
     result = requests.Response()
-    result.status_code, result._content = status, body
+    result.status_code, result._content = status, county_archive() if body is None else body
     result._content_consumed = True
     result.headers.update(headers)
     result.close = mock.Mock()
@@ -187,6 +199,26 @@ class TransportTests(OfflineTest):
             with self.subTest(url=url), self.assertRaisesRegex(sources.SourceUnavailable, "source_not_allowlisted"):
                 transport.fetch(url)
         session.get.assert_not_called()
+
+    def test_invalid_or_empty_county_archive_is_not_absence_evidence(self):
+        for body in (b"not an archive", county_archive("Error\nUnavailable\n"),
+                     county_archive("Map,Group,Parcel,Bill Year\n"),
+                     county_archive("Map,Group,Parcel,Bill Year,Owner Name 1,Current County Owed,Current Mun Owed,Current Stw Owed,E and R Pickup Owed,Grand Totals\n")):
+            with self.subTest(body=body[:20]):
+                transport, _ = self.transport(response(404), response(body=body))
+                with self.assertRaises(sources.SourceUnavailable):
+                    transport.fetch(sources.HAMILTON_TRUSTEE_URL)
+                self.assertFalse(transport.cache)
+
+    def test_assessor_schema_cannot_be_replaced_by_a_tax_roll(self):
+        transport, _ = self.transport(response(404), response())
+        with self.assertRaises(sources.SourceUnavailable):
+            transport.fetch(sources.HAMILTON_ASSESSOR_URL)
+
+    def test_valid_assessor_archive_is_accepted(self):
+        body = county_archive("MAP,GROUP,PARCEL,OWNER_NAME_1,APPRAISED_VALUE\n168O,A,013,MILLER CHARLES,207600\n")
+        transport, _ = self.transport(response(404), response(body=body))
+        self.assertEqual(transport.fetch(sources.HAMILTON_ASSESSOR_URL).content, body)
 
     def test_robots_failure_stops_before_document_and_cools_down(self):
         for status in (301, 302, 401, 403, 429, 500):
