@@ -11,12 +11,16 @@ on:
   schedule:
     - cron: "0 10 * * 0"  # Sunday 10:00 UTC, two hours before the daily
 
+permissions:
+  contents: read
+
 concurrency:
   group: falco-daily-pipeline
   cancel-in-progress: false
 
 jobs:
   run-heavy:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 50
 

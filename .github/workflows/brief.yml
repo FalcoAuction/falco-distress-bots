@@ -13,12 +13,16 @@ on:
     # 7:30 am Central. Scheduled runs can also start some minutes late.
     - cron: "30 12 * * *"
 
+permissions:
+  contents: read
+
 concurrency:
   group: falco-morning-brief
   cancel-in-progress: false
 
 jobs:
   brief:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
 

@@ -15,7 +15,7 @@ concurrency:
 jobs:
   research:
     # Enable only after the queue migration and first guarded run are verified.
-    if: vars.HELD_RESEARCH_ENABLED == '1'
+    if: github.ref == 'refs/heads/main' && vars.HELD_RESEARCH_ENABLED == '1'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:

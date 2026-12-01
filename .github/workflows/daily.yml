@@ -13,12 +13,17 @@ on:
 # earlier one complete and just queue the next. Previously concurrent
 # crons (May 3, May 4) auto-cancelled each other. weekly_heavy.yml
 # shares this group so it queues behind a daily run instead of racing it.
+permissions:
+  contents: read
+
 concurrency:
   group: falco-daily-pipeline
   cancel-in-progress: false
 
 jobs:
   run-pipeline:
+    # Production credentials must not run code from an unmerged branch.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     # The runner's own budget (FALCO_RUN_BUDGET_MIN) is 75 min with a 10
     # min reserve for the critical tail, so this cap is a backstop, not
