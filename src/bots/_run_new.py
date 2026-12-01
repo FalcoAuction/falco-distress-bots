@@ -622,7 +622,9 @@ def run_pipeline(
     ran = {b["bot"]: b["status"] for b in summary["bots"]}
     summary["critical_incomplete"] = sorted(
         n for n, _ in bots
-        if n in critical and ran.get(n) not in COMPLETE_STATUSES
+        if n in critical and ran.get(n) not in (
+            {"ok", "zero_yield"} if n == "pretrace_check" else COMPLETE_STATUSES
+        )
     )
     summary["elapsed_seconds"] = round(clock() - t0, 1)
     summary["finished_at"] = datetime.now(timezone.utc).isoformat()

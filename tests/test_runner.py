@@ -208,7 +208,7 @@ class RunPipelineTests(unittest.TestCase):
 
     def test_final_pretrace_failure_makes_default_pipeline_incomplete(self):
         clock = FakeClock()
-        for status in ("failed", "timed_out", "crashed"):
+        for status in ("failed", "timed_out", "crashed", "no_supabase", "skipped_no_creds"):
             with self.subTest(status=status):
                 summary = run_pipeline([("pretrace_check", self._bot(clock, 1, status=status))],
                                        budget_seconds=1000, clock=clock, summary_path=None)
