@@ -1,10 +1,9 @@
 """Bots that spend money per lookup, and the one switch that runs them.
 
-The accounts (BatchData, Enformion, Twilio) are unfunded on purpose until
-Patrick is licensed and under a brokerage. With the switch off the runner
-parks these bots (status parked_paid_data) and the alert report lists them
-as parked instead of failing every night. Day one: fund the accounts and set
-FALCO_PAID_DATA_ENABLED=1.
+With the switch off, both the runner and direct bot entrypoints park paid
+lookups (status parked_paid_data). Funding or enabling data providers needs
+explicit authorization and a separately verified candidate-eligibility path.
+This switch never authorizes outreach; the legacy bulk dial probe stays off.
 """
 from __future__ import annotations
 
