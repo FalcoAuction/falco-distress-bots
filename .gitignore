@@ -32,3 +32,6 @@ data/comptroller/
 data/davidson_tax_sale/
 # Florida DOR parcel roll cache (rebuilt from the free DOR portal)
 data/fl_dor/
+# Parsed historical tax records and bounded progress contain owner data.
+data/fl_miami_tax/
+data/candidate_cursors/

@@ -231,8 +231,13 @@ class StagingTable:
 class Query:
     def __init__(self, db, name):
         self.db, self.name, self.filters, self.op, self.payload = db, name, [], "select", None
+        self.read_limit = None
 
     def select(self, *_):
+        return self
+
+    def limit(self, count):
+        self.read_limit = count
         return self
 
     def insert(self, payload):
@@ -266,6 +271,8 @@ class Query:
             self.db.rows.extend({"id": f"row{len(self.db.rows) + n}", **row} for n, row in enumerate(new))
             return type("R", (), {"data": new})()
         hits = [r for r in self.db.rows if all(f(r) for f in self.filters)]
+        if self.op == "select" and self.read_limit is not None:
+            hits = hits[:self.read_limit]
         if self.op == "update":
             for r in hits:
                 r.update(self.payload)

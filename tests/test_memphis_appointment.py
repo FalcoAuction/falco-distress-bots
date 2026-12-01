@@ -78,7 +78,7 @@ class AppointmentTests(unittest.TestCase):
                "phone_metadata": {"other": "preserved"}, "trustee_sale_date": None, **stored}
         for table, data in [(staging, [row, row] if duplicates else [row]), (live, [])]:
             query = table.select.return_value
-            query.eq.return_value = query.in_.return_value = query
+            query.eq.return_value = query.in_.return_value = query.limit.return_value = query
             query.execute.return_value.data = data
         q = staging.update.return_value
         q.eq.return_value = q.filter.return_value = q.is_.return_value = q

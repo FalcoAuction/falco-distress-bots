@@ -92,7 +92,7 @@ class NoticeReviewTests(unittest.TestCase):
         for name, original in zip(("homeowner_requests_staging", "homeowner_requests"), snapshots):
             table = tables[name] = MagicMock()
             lookup = table.select.return_value
-            lookup.eq.return_value = lookup.in_.return_value = lookup
+            lookup.eq.return_value = lookup.in_.return_value = lookup.limit.return_value = lookup
             lookup.execute.return_value.data = [{"id": "123", "pipeline_lead_key": "key", "phone_metadata": original}]
             q = table.update.return_value
             q.eq.return_value = q.filter.return_value = q.is_.return_value = q
