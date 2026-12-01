@@ -31,6 +31,10 @@ jobs:
     timeout-minutes: 90
 
     env:
+      # Release hold: data spending and outbound actions require a later release.
+      FALCO_PAID_DATA_ENABLED: "0"
+      FALCO_OUTREACH_ENABLED: "0"
+      FALCO_ENABLE_LEGACY_STAGES: "0"
       # ===== Bot scrapers (write directly to Supabase) =====
       # Bots ingest leads from public sources and upsert into the
       # falco-site Supabase homeowner_requests table. The dialer + /admin
