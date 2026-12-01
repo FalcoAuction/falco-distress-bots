@@ -103,6 +103,19 @@ class PolicyTests(OfflineTest):
         self.assertNotEqual(before, policy.fingerprint(r))
         self.assertNotEqual(policy.fingerprint(r, "old"), policy.fingerprint(r, "new"))
 
+    def test_new_stored_evidence_and_lane_reopen_parked_research(self):
+        original = row()
+        for change in ("phone_metadata", "county_review", "lane"):
+            with self.subTest(change=change):
+                updated = copy.deepcopy(original)
+                if change == "phone_metadata":
+                    updated[change] = {"county_record": {"owner": "New owner", "parcel": "123"}}
+                elif change == "county_review":
+                    updated["raw_payload"][change] = {"recorded_deed": "1234"}
+                else:
+                    updated["raw_payload"]["pilot_review"]["lane"] = "land"
+                self.assertNotEqual(policy.fingerprint(original), policy.fingerprint(updated))
+
     def test_fingerprint_is_independent_of_mapping_order(self):
         r = row()
         self.assertEqual(policy.fingerprint(r), policy.fingerprint(dict(reversed(list(r.items())))))
@@ -428,7 +441,7 @@ class WorkerTests(OfflineTest):
         self.assertIsNone(researcher.source_version(r))
         free.fetch.assert_called_once()
 
-    def test_source_outage_preserves_previous_fingerprint_in_enqueue(self):
+    def test_source_outage_never_consumes_claims_or_relabels_partial_evidence(self):
         r, free = row(), self.county_sources()
         db = FakeDB([r])
         previous = policy.fingerprint(r, "prior-document-hash")
@@ -437,11 +450,82 @@ class WorkerTests(OfflineTest):
         with mock.patch.object(worker, "FreeCountySources", return_value=free), \
                 mock.patch.object(worker.CreReviewBot, "hamilton_evidence", side_effect=sources.SourceUnavailable("refused")):
             report = worker.run(db, write=True, limit=1, today=TODAY)
-        enqueued = next(p["p_tasks"] for name, p in db.calls if name == "enqueue_held_research")
-        self.assertEqual(enqueued[0]["fingerprint"], previous)
+        self.assertFalse(db.saved)
+        self.assertFalse(any(name in {"enqueue_held_research", "claim_held_research"} for name, _ in db.calls))
+        self.assertEqual(db.tables["held_research_tasks"][0]["fingerprint"], previous)
+        self.assertEqual(report["source_unavailable"], ["a"])
+        self.assertTrue(report["needs_attention"])
+
+    def test_source_date_change_reopens_unchanged_document_bytes(self):
+        r, free = row(), self.county_sources()
+        first = worker.Researcher(FakeDB([r]), TODAY, sources=free).source_version(r)
+        free.fetch.return_value.headers["Last-Modified"] = "Mon, 30 Nov 2026 00:00:00 GMT"
+        second = worker.Researcher(FakeDB([r]), TODAY, sources=free).source_version(r)
+        self.assertNotEqual(first, second)
+
+    def test_claim_for_an_older_source_version_never_runs_research(self):
+        r, free, db = row(), self.county_sources(), FakeDB([row()])
+        real_rpc = db.rpc
+
+        def rpc(name, params):
+            if name == "claim_held_research":
+                db.pending[0]["fingerprint"] = policy.fingerprint(r, "older-document")
+            return real_rpc(name, params)
+
+        with mock.patch.object(worker, "FreeCountySources", return_value=free), \
+                mock.patch.object(db, "rpc", side_effect=rpc), \
+                mock.patch.object(worker.Researcher, "research") as research:
+            worker.run(db, write=True, limit=1, today=TODAY)
+        research.assert_not_called()
         self.assertEqual(db.saved["a"]["p_status"], "retry")
         self.assertEqual(db.saved["a"]["p_patch"], {})
-        self.assertEqual(report["results"][0]["reason"], "source_unavailable_not_withdrawn")
+
+    def test_later_claimed_parcel_is_loaded_before_absence_means_withdrawal(self):
+        first, later, free = row("a"), row("b"), self.county_sources()
+        later["raw_payload"]["parcel"] = "999-A-001"
+        researcher = worker.Researcher(FakeDB([first, later]), TODAY, sources=free, rows=[first])
+        loaded = []
+
+        def county(parcels):
+            loaded.append(set(parcels))
+            return {"parcels": set(parcels)}
+
+        def plan(peers, _lookup, _today):
+            route = "first_trace_review" if peers[0]["raw_payload"]["parcel"] in loaded[-1] else "removed"
+            return [{"id": peers[0]["id"], "patch": {"pilot_review": {"route": route}}, "facts": {}}]
+
+        with mock.patch.object(worker.CreReviewBot, "hamilton_evidence", side_effect=county), \
+                mock.patch.object(worker, "plan_rows", side_effect=plan):
+            researcher.research(first)
+            result = researcher.research(later)
+        self.assertEqual(result["after"]["route"], "first_trace_review")
+        self.assertIn("999-A-001", loaded[-1])
+
+    def test_new_independent_land_event_reopens_parked_task(self):
+        from tests.test_land_review import hamilton_row as land_row
+        r, free = land_row(), self.county_sources()
+        r["raw_payload"]["pilot_review"] = {"lane": "land", "route": "research_hold"}
+        identity = tuple(worker.tract(r)["identity"])
+        with mock.patch.object(worker.LandReviewBot, "load_events", return_value={}) as events:
+            first = worker.Researcher(FakeDB([r]), TODAY, sources=free).source_version(r)
+            events.return_value = {identity: [{"staging_id": "new-event", "kind": "partition", "status": "active"}]}
+            second = worker.Researcher(FakeDB([r]), TODAY, sources=free).source_version(r)
+        self.assertNotEqual(first, second)
+
+    def test_manual_decision_after_enqueue_is_preserved_without_source_reads(self):
+        r, free, db = row(bot_source="other_county"), self.county_sources(), FakeDB([row(bot_source="other_county")])
+        real_rpc = db.rpc
+
+        def rpc(name, params):
+            if name == "claim_held_research":
+                db.tables[worker.TABLE][0]["raw_payload"]["pilot_review"].update(manual=True, route="removed")
+            return real_rpc(name, params)
+
+        with mock.patch.object(worker, "FreeCountySources", return_value=free), mock.patch.object(db, "rpc", side_effect=rpc):
+            report = worker.run(db, write=True, limit=1, today=TODAY)
+        self.assertEqual(db.saved["a"]["p_patch"], {})
+        self.assertEqual(report["results"][0]["reason"], "manual_or_ineligible_preserved")
+        free.fetch.assert_not_called()
 
     def test_preview_never_fetches_or_writes(self):
         free = self.county_sources()
