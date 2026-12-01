@@ -38,7 +38,7 @@ from typing import Any, Dict, List, Optional
 from ._warn_gate import is_tn_warn
 from ._land_qualification import GATE_FIELDS, land_gate
 from ._base import BotBase, _supabase
-from ._paid import paid_run
+from ._paid import PaidLookupBlocked, paid_run, qualified_trace_input
 
 try:
     from twilio.rest import Client as TwilioClient
@@ -161,9 +161,16 @@ class MiddleTnTwilioLookupBot(BotBase):
 
                 attempted += 1
                 try:
+                    current = qualified_trace_input(client, lead)
+                    if _normalize_phone(current.get("phone")) != phone_e164:
+                        raise PaidLookupBlocked("qualified_phone_missing_or_changed")
                     result = twilio.lookups.v2.phone_numbers(phone_e164).fetch(
                         fields="line_type_intelligence"
                     )
+                except PaidLookupBlocked as exc:
+                    attempted -= 1
+                    self.logger.info("paid lookup held id=%s reason=%s", lead.get("id"), exc)
+                    continue
                 except TwilioRestException as e:
                     self.logger.warning(
                         f"  Twilio Lookup failed id={lead.get('id')} "
@@ -220,7 +227,7 @@ class MiddleTnTwilioLookupBot(BotBase):
                     r = (
                         client.table(table)
                         .select(
-                            "id, county, phone, phone_metadata, "
+                            "id, pipeline_lead_key, email, county, phone, phone_metadata, "
                             "priority_score, owner_name_records, full_name,distress_type," + GATE_FIELDS
                             + (",staging_status" if table == "homeowner_requests_staging" else "")
                         )

@@ -10,13 +10,14 @@ from src.bots import middle_tn_twilio_lookup_bot as lookup
 from src.bots import middle_tn_dial_probe_bot as probe
 from src.bots.middle_tn_skiptrace_bot import MiddleTnSkipTraceBot
 from src.bots.boat_owner_skiptrace_bot import BoatOwnerSkiptraceBot
+from src.bots.decision_engine_bot import DecisionEngineBot
 
 
 class PaidEntrypointTests(unittest.TestCase):
     def test_direct_runs_and_inherited_runs_park_before_any_io(self):
         classes = (batch.BatchDataSkipTraceBot, MiddleTnSkipTraceBot,
                    enformion.EnformionSkipTraceBot, BoatOwnerSkiptraceBot,
-                   lookup.MiddleTnTwilioLookupBot)
+                   lookup.MiddleTnTwilioLookupBot, DecisionEngineBot)
         for value in ("", "0", "false", "true"):
             for cls in classes:
                 with self.subTest(flag=value, bot=cls.name), \

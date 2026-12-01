@@ -50,7 +50,7 @@ class BoatOwnerSkiptraceBot(EnformionSkipTraceBot):
     def _candidates(self, client, max_per_run: int) -> List[Dict[str, Any]]:
         cap = int(os.environ.get("FALCO_MAX_BOAT_SKIPTRACE_PER_RUN") or DEFAULT_MAX_PER_RUN)
         q = (client.table("homeowner_requests_staging")
-             .select("id, owner_name_records, full_name, phone, alternate_phones, phone_metadata, "
+             .select("id, pipeline_lead_key, email, property_address, owner_name_records, full_name, phone, alternate_phones, phone_metadata, "
                      "_marina_address:raw_payload->vessel->>marina_address, _grade:raw_payload->vessel->>grade")
              .eq("distress_type", "MARINA_LIEN").is_("phone", "null")
              .not_.is_("owner_name_records", "null").limit(500).execute())
