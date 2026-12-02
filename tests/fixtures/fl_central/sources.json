@@ -29,8 +29,8 @@
     {
       "file": "sumter_sales.html",
       "source_url": "https://www.sumterclerk.com/courts/foreclosures/foreclosure-sales/",
-      "sha256": "d159af10c2aa1387a28410ffc9ec4a4aab61063972e64ca8f65f40acaa058d36",
-      "transformation": "main element only; all 43 sale cards retained"
+      "sha256": "874ea29edb01f03eefce6fc7768f6a524a2cd65c52ea51d2d4d79974aa6ea109",
+      "transformation": "main element only; all 43 sale cards retained; trailing whitespace stripped"
     }
   ],
   "ocr_fixtures": {
