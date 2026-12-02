@@ -39,8 +39,12 @@ LIST_API = PORTAL + "/_api/web/GetFolderByServerRelativeUrl('{folder}')/Files?$s
 TARGET_COUNTIES: Dict[str, int] = {
     "miami-dade": 23, "broward": 16, "palm beach": 60, "hillsborough": 39, "orange": 58,
     "pinellas": 62, "duval": 26, "lee": 46, "collier": 21, "sarasota": 68,
-    "citrus": 19,
+    "citrus": 19, "bay": 13, "calhoun": 17, "desoto": 24, "dixie": 25,
+    "hardee": 35, "hernando": 37, "highlands": 38, "madison": 50,
+    "okeechobee": 57, "osceola": 59, "sumter": 70, "suwannee": 71, "taylor": 72,
 }
+EXPANSION_COUNTIES = {"citrus", "bay", "calhoun", "desoto", "dixie", "hardee", "hernando",
+                      "highlands", "madison", "okeechobee", "osceola", "sumter", "suwannee", "taylor"}
 CO_NAME = {v: k for k, v in TARGET_COUNTIES.items()}
 PORTAL_NAME = {"miami-dade": "Dade"}
 
