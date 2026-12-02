@@ -148,10 +148,10 @@ class FlMiamiTaxTests(unittest.TestCase):
         bot = FlMiamiTaxBot(); bot.cursor_path = self.tmp_path / "cursor.json"
         records = [{"row": i} for i in range(BATCH_SIZE + 2)]
         bot.cursor_path.write_text(json.dumps({"sha256": "digest", "offset": BATCH_SIZE}))
-        with patch.dict(os.environ, {"FALCO_FL_EXPANSION_ENABLED": "1"}), patch.object(bot, "_rows", return_value=(records, "digest")), patch.object(bot, "_lead", side_effect=lambda r, _: r), patch("src.bots.fl_miami_tax_bot.cached_roll", return_value=None):
+        with patch.dict(os.environ, {"FALCO_FL_EXPANSION_ENABLED": "1", "FALCO_FL_TAX_ENABLED": "1"}), patch.object(bot, "_rows", return_value=(records, "digest")), patch.object(bot, "_lead", side_effect=lambda r, _: r), patch("src.bots.fl_miami_tax_bot.cached_roll", return_value=None):
             self.assertEqual(len(bot.scrape()), 2)
             self.assertEqual(bot._pending_cursor['offset'], 0)
-        with patch.dict(os.environ, {"FALCO_FL_EXPANSION_ENABLED": "1"}), patch.object(bot, "_rows", return_value=(records, "new-digest")), patch.object(bot, "_lead", side_effect=lambda r, _: r), patch("src.bots.fl_miami_tax_bot.cached_roll", return_value=None):
+        with patch.dict(os.environ, {"FALCO_FL_EXPANSION_ENABLED": "1", "FALCO_FL_TAX_ENABLED": "1"}), patch.object(bot, "_rows", return_value=(records, "new-digest")), patch.object(bot, "_lead", side_effect=lambda r, _: r), patch("src.bots.fl_miami_tax_bot.cached_roll", return_value=None):
             self.assertEqual(len(bot.scrape()), BATCH_SIZE)
             self.assertEqual(bot._pending_cursor['offset'], BATCH_SIZE)
 

@@ -20,7 +20,7 @@ from pathlib import Path
 from urllib.robotparser import RobotFileParser
 
 from ._base import BotBase, LeadPayload
-from ._fl_expansion import cached_roll, enabled
+from ._fl_expansion import cached_roll, enabled as expansion_enabled
 from ._fl_miami_tax import MAX_PDF_BYTES, PUBLICATION_DATE, parse_pdf
 from ._fl_roll import DATA_DIR, parcel_tag
 from ._pilot_review import build_review, debt, source
@@ -29,6 +29,10 @@ SOURCE_URL = "https://www.miamidade.gov/resources/legal-ads/county/tax-collector
 TERMS_URL = "https://www.miamidade.gov/global/disclaimer/disclaimer.page"
 BATCH_SIZE = 250
 CACHE_VERSION = 1
+
+
+def enabled():
+    return expansion_enabled() and os.environ.get("FALCO_FL_TAX_ENABLED", "0") == "1"
 
 
 def atomic_json(path, data):

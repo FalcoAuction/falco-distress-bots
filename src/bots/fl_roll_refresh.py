@@ -20,7 +20,7 @@ import logging
 import sys
 from datetime import datetime, timezone
 
-from ._fl_roll import TARGET_COUNTIES, open_roll
+from ._fl_roll import TARGET_COUNTIES, EXPANSION_COUNTIES, open_roll
 from ._fl_expansion import enabled
 from ._sunbiz import public_login
 from .fl_sunbiz_bot import FlSunbizBot
@@ -29,7 +29,7 @@ from .fl_sunbiz_bot import FlSunbizBot
 def run() -> dict:
     bot = FlSunbizBot()
     log = logging.getLogger("fl_roll_refresh")
-    counties = [c for c in TARGET_COUNTIES if c != "citrus" or enabled()]
+    counties = [c for c in TARGET_COUNTIES if c not in EXPANSION_COUNTIES or enabled()]
     roll = open_roll(bot.session, log, datetime.now(timezone.utc).year, counties=counties, refresh=True)
     if roll is None:
         log.error("FL roll could not be built")
