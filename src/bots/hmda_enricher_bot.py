@@ -50,6 +50,7 @@ import requests
 
 from ._base import BotBase, _supabase
 from ._provenance import record_field
+from ._tn_scope import is_tennessee
 from . import _assessor_sale_data
 from . import _ffiec_panel
 
@@ -180,6 +181,8 @@ class HmdaEnricherBot(BotBase):
 
         try:
             for lead in candidates:
+                if not is_tennessee(lead):
+                    continue
                 if attempted >= max_per_run:
                     break
                 attempted += 1
@@ -399,7 +402,7 @@ class HmdaEnricherBot(BotBase):
                     cols = (
                         "id, county, property_address, property_value, "
                         "raw_payload, mortgage_balance, phone_metadata, "
-                        "priority_score, owner_name_records, full_name"
+                        f"priority_score, owner_name_records, full_name, pipeline_lead_key, {src}"
                     )
                     r = (
                         client.table(table)
@@ -414,6 +417,8 @@ class HmdaEnricherBot(BotBase):
                     if not rows:
                         break
                     for row in rows:
+                        if not is_tennessee(row):
+                            continue
                         if _normalize_county(row.get("county")) not in FOCUS_COUNTIES:
                             continue
                         pm = row.get("phone_metadata") or {}
@@ -600,6 +605,8 @@ class HmdaEnricherBot(BotBase):
 
     # ── DB write ──────────────────────────────────────────────────────────
     def _write(self, client, lead: Dict[str, Any], match: Dict[str, Any]) -> None:
+        if not is_tennessee(lead):
+            return
         table = lead["__table__"]
         pm = lead.get("phone_metadata") or {}
         if not isinstance(pm, dict):

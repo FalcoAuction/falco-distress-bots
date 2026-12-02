@@ -59,6 +59,8 @@ except ImportError:
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 
+from ._tn_scope import is_tennessee
+
 TPAD_BASE = "https://assessment.cot.tn.gov/TPAD"
 TPAD_SEARCH = f"{TPAD_BASE}/Search/GetSearchResults"
 TPAD_DETAIL = f"{TPAD_BASE}/Parcel/Details"
@@ -321,6 +323,8 @@ def enrich_lead(
     session: "requests.Session", lead: Dict[str, Any]
 ) -> Tuple[bool, Dict[str, Any]]:
     """Try to find this lead in TPAD and pull detail."""
+    if not is_tennessee(lead):
+        return False, {"error": "outside_tennessee"}
     address = lead.get("property_address") or ""
     county = lead.get("county") or ""
     owner = lead.get("owner_name_records") or lead.get("full_name") or ""
@@ -390,6 +394,8 @@ def update_lead(
     client: Client, table: str, lead_id: str, tpad: Dict[str, Any], lead: Dict[str, Any]
 ) -> bool:
     """Push enrichment back to the lead row."""
+    if not is_tennessee(lead):
+        return False
     update: Dict[str, Any] = {}
 
     # Set property_value (AVM) if absent and TPAD has appraised value
@@ -452,9 +458,9 @@ def run() -> Dict[str, Any]:
     for table in ("homeowner_requests", "homeowner_requests_staging"):
         print(f"\n--- {table} ---")
         try:
-            sel = "id, county, property_address, owner_name_records, full_name, admin_notes, property_value"
+            sel = "id, county, property_address, owner_name_records, full_name, admin_notes, property_value,state:raw_payload->>state,pipeline_lead_key"
             if table == "homeowner_requests_staging":
-                sel += ", raw_payload"
+                sel += ", raw_payload, bot_source"
             else:
                 sel += ", source"
             # Only rows that still need a value and have not been tried,
@@ -483,6 +489,8 @@ def run() -> Dict[str, Any]:
         # 100 Davidson rows cannot use up the whole run.
         covered = []
         for r in rows:
+            if not is_tennessee(r):
+                continue
             ck = _norm_county(r.get("county") or "")
             if ck and ck.lower() not in EXTERNAL_COUNTIES:
                 covered.append(r)

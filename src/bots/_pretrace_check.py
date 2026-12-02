@@ -205,6 +205,26 @@ def county_records(row: Dict[str, Any]) -> List[Dict[str, Any]]:
     which parcel, read when, under which payload key. Lane bots store these
     under different keys, so this looks for the owner fields wherever they are."""
     out: List[Dict[str, Any]] = []
+    raw = _d(row.get("raw_payload"))
+    co = _d(raw.get("co_assessor"))
+    matched = _d(co.get("match"))
+    # The NED's "Current Owner" is a filing assertion, not independent title
+    # evidence. Only the separately fetched, exact assessor match can enter
+    # the shared owner/date/parcel checks; it still does not clear the hold.
+    from ._tn_scope import property_state
+    county = str(row.get("county") or "").lower().removesuffix(" county").strip()
+    owners = matched.get("owner_of_record")
+    checked = _day(co.get("checked_on"))
+    if (property_state(row) == "CO" and county == "jefferson"
+            and co.get("state") == "CO" and co.get("county") == "Jefferson"
+            and co.get("status") == "matched" and co.get("match_count") == 1
+            and co.get("match_method") == "exact_street_unit_city_zip"
+            and co.get("source_url") == "https://gisportal.jeffco.us/server2/rest/services/Parcel/MapServer/20/query"
+            and matched.get("state") == "CO" and matched.get("parcel_id") and checked
+            and isinstance(owners, list) and owners
+            and all(isinstance(owner, str) and owner.strip() for owner in owners)):
+        out.append({"owner": " & ".join(owners), "date": checked, "key": "co_assessor.match",
+                    "parcel": matched["parcel_id"], "url": co["source_url"], "last_sale_date": None})
 
     def visit(label: str, block: Dict[str, Any], inherit_date: Optional[str]) -> None:
         when = next((d for d in (_day(block.get(k)) for k in _DATE_KEYS) if d), None) or inherit_date
@@ -220,7 +240,7 @@ def county_records(row: Dict[str, Any]) -> List[Dict[str, Any]]:
 
     for store in ("raw_payload", "phone_metadata"):
         for key, block in sorted(_d(row.get(store)).items()):
-            if key not in _SKIP_PAYLOAD and isinstance(block, dict):
+            if key not in _SKIP_PAYLOAD | {"co_ned", "co_assessor"} and isinstance(block, dict):
                 visit(key, block, None)
     return out
 
