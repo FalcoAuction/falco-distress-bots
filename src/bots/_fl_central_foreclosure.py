@@ -189,9 +189,20 @@ def parse_hernando_sales_text(text, today: date, *, source_url=HERNANDO_URL):
     sale = re.search(r"SALE\s+DATE\s*:\s*(" + _DAY + r")", text, re.I)
     if not sale:
         raise SourceLayoutError("Missing sale date")
+    _day(sale[1])
     matches = list(re.finditer(r"(?m)^\s*(" + _H_CASE + r")\s+(\$[\d,]+\.\d{2})\s*", text, re.I))
+    # A damaged case identifier must never merge its address/caption into the
+    # preceding recognized row, even when OCR also loses the printed total.
+    if len(re.findall(r"\$[\d,]+\.\d{2}", text)) != len(matches):
+        raise SourceLayoutError("Orphan sale judgment: case boundary cannot be verified")
     if not matches:
-        if re.search(r"\bNO\s+(?:FORECLOSURE\s+)?SALES\b", text, re.I):
+        # Several intentionally published December reports are empty templates
+        # with a printed zero total. Require the table body itself to be empty,
+        # not merely a zero elsewhere on a damaged/populated page.
+        empty = re.search(r"Case\s+Number\s+Amt\s+of\s+Final\s+Address\s+Judgment\s+"
+                          r"(?:NO\s+(?:FORECLOSURE\s+)?SALES\s*)?"
+                          r"Total\s+Cases\s*:\s*0\s+Page\s+1\s+of\s+1\b", text, re.I)
+        if empty:
             return []
         raise SourceLayoutError("No recognized Hernando sale case blocks")
     out = []
@@ -224,8 +235,12 @@ def parse_hernando_sales(pdf_bytes, today: date, *, source_url=HERNANDO_URL):
                        ocr_review_required=method == "ocr")
         rows.extend(parsed)
     total = re.search(r"Total\s+Cases\s*:\s*(\d+)", pages[-1][0], re.I)
-    if total and int(total[1]) != len(rows):
+    if not total:
+        raise SourceLayoutError("Missing printed sale case total")
+    if int(total[1]) != len(rows):
         raise SourceLayoutError("Sale case count does not match printed total")
+    if len({(row["case_number"], row["sale_date"]) for row in rows}) != len(rows):
+        raise SourceLayoutError("Duplicate Hernando sale cases")
     return rows
 
 
@@ -284,10 +299,12 @@ def parse_sumter(html, today: date, *, source_url=SUMTER_URL):
     return rows
 
 
-def discover_hernando_reports(html, today: date, kind="filings", *, base_url=HERNANDO_URL):
+def discover_hernando_reports(html, today: date, kind="filings", *, base_url=HERNANDO_URL, filings_limit=2):
     """Return only published clerk PDF links; never construct hidden download URLs."""
     if kind not in {"filings", "sales"}:
         raise ValueError("kind must be filings or sales")
+    if type(filings_limit) is not int or not 1 <= filings_limit <= 2:
+        raise ValueError("filings_limit must be 1 or 2")
     out = {}
     recognized = False
     for a in BeautifulSoup(html, "html.parser").select("a[href]"):
@@ -324,4 +341,4 @@ def discover_hernando_reports(html, today: date, kind="filings", *, base_url=HER
             out[url] = when
     if not recognized:
         raise SourceLayoutError("No published Hernando report links")
-    return sorted(out, key=out.get, reverse=kind == "filings")[:2 if kind == "filings" else 10]
+    return sorted(out, key=out.get, reverse=kind == "filings")[:filings_limit if kind == "filings" else 10]

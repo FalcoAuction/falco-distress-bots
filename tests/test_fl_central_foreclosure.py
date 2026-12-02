@@ -141,6 +141,40 @@ class CentralForeclosureTests(unittest.TestCase):
         with self.assertRaises(parser.SourceLayoutError):
             parser.parse_hernando_filings_text("Access denied", TODAY)
 
+    def test_published_zero_sale_templates(self):
+        # Dec 8, 10, 24 and 31 reports print this empty table and zero total.
+        for day in (8, 10, 24, 31):
+            text = (f"CIRCUIT CIVIL FORECLOSURE SALE LISTING\nSALE DATE: 12/{day:02}/2026\n"
+                    "Case Number Amt of Final Address\nJudgment\nTotal Cases: 0\nPage 1 of 1\n")
+            with self.subTest(day=day), patch.object(parser, "_pdf_text_pages", return_value=[(text, 1, 'ocr')]):
+                self.assertEqual(parser.parse_hernando_sales(b'%PDF', TODAY), [])
+            for broken in (text.replace('Judgment\n', 'Judgment\n26OO0001CA missing row\n'),
+                           text.replace('Cases: 0', 'Cases: 1'),
+                           text.replace('Page 1 of 1', 'Page 1 of 2'),
+                           text.replace('12/', '13/')):
+                with self.subTest(broken=broken), self.assertRaises(parser.SourceLayoutError):
+                    parser.parse_hernando_sales_text(broken, TODAY)
+
+    def test_sale_orphan_identifier_cannot_inherit_property(self):
+        text = self.pages('hernando_sales_dec03_2026_ocr.json')[1][0]
+        with self.assertRaisesRegex(parser.SourceLayoutError, 'Orphan sale'):
+            parser.parse_hernando_sales_text(text.replace('26000709CA', '26OO0709CA'), TODAY)
+
+    def test_sale_printed_total_required(self):
+        pages = self.pages('hernando_sales_dec03_2026_ocr.json')
+        pages[-1][0] = pages[-1][0].replace('Total Cases: 12', '')
+        with patch.object(parser, '_pdf_text_pages', return_value=pages), self.assertRaisesRegex(parser.SourceLayoutError, 'Missing printed'):
+            parser.parse_hernando_sales(b'%PDF', TODAY)
+
+    def test_latest_month_only_is_explicit(self):
+        html = (FIXTURES / 'hernando_reports.html').read_bytes()
+        urls = parser.discover_hernando_reports(html, TODAY, filings_limit=1)
+        self.assertEqual(len(urls), 1)
+        self.assertIn('October', urls[0])
+        for bad in (0, 3, True, '1'):
+            with self.subTest(limit=bad), self.assertRaises(ValueError):
+                parser.discover_hernando_reports(html, TODAY, filings_limit=bad)
+
 
 if __name__ == "__main__":
     unittest.main()
