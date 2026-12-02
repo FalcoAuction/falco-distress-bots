@@ -11,22 +11,19 @@ name: Middle TN Phone Validation (one-shot)
 # cron schedule disabled.
 
 on:
-  workflow_dispatch:    # manual trigger for ad-hoc reruns
-  schedule:
-    # Stage 0: HMDA mortgage matching — Wed May 6 2026, 04:00 CDT = 09:00 UTC
-    # Runs first; downloads ~7 county-year HMDA CSVs, matches by tract+amount.
-    - cron: "0 9 6 5 *"
-    # Stage 1: Skip-trace + Twilio Lookup — Wed May 6 2026, 06:00 CDT = 11:00 UTC
-    - cron: "0 11 6 5 *"
-    # Stage 2: Dial probe — Wed May 6 2026, 10:00 CDT = 15:00 UTC
-    - cron: "0 15 6 5 *"
+  # Retired experiment. A calendar cron repeats annually; it is not one-shot.
+  # Keep history inspectable but do not re-enable paid lookups or dial probes.
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   hmda:
     # Fires at 09:00 UTC = 04:00 CDT. Free verified-mortgage matching via
     # CFPB HMDA loan-level data + Census Geocoder + GLEIF (LEI -> bank).
     # Runs first so skip-trace/dial-probe inherits a fuller corpus.
-    if: github.event.schedule == '0 9 6 5 *' || github.event_name == 'workflow_dispatch'
+    if: ${{ false }}
     runs-on: ubuntu-latest
     env:
       NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
@@ -66,7 +63,7 @@ jobs:
 
   prep:
     # Fires at 11:00 UTC. Skip-trace + Lookup. No calls placed.
-    if: github.event.schedule == '0 11 6 5 *' || github.event_name == 'workflow_dispatch'
+    if: ${{ false }}
     runs-on: ubuntu-latest
     env:
       NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
@@ -101,7 +98,7 @@ jobs:
 
   probe:
     # Fires at 15:00 UTC = 10am CDT. Dial probe with AMD.
-    if: github.event.schedule == '0 15 6 5 *' || github.event_name == 'workflow_dispatch'
+    if: ${{ false }}
     runs-on: ubuntu-latest
     env:
       NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}

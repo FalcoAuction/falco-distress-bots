@@ -346,7 +346,9 @@ class AutoPromoterBot(BotBase):
                         existing_lookup = pm.get("twilio_lookup") or {}
                         if is_lookup_stale(existing_lookup):
                             try:
-                                lookup_payload = lookup_phone_safe(twilio_client, e164)
+                                lookup_payload = lookup_phone_safe(
+                                    twilio_client, e164, database=client,
+                                    row={**row, "__table__": "homeowner_requests_staging"})
                                 pm["twilio_lookup"] = lookup_payload
                                 twilio_validated_at_promote += 1
                             except Exception as e:

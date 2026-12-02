@@ -11,7 +11,13 @@ os.environ["SUPABASE_SERVICE_ROLE_KEY"] = ""
 
 from src.bots import _base
 from src.bots import morning_brief as mb
-from tests._fake_supabase import FakeClient
+from tests._fake_supabase import FakeClient as BaseFakeClient
+
+
+class FakeClient(BaseFakeClient):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.tables["pretrace_context_state"] = [{"singleton": True, "generation": 0}]
 
 NOW = datetime(2026, 12, 1, 12, 30, tzinfo=timezone.utc)     # Tue Dec 1, 6:30 am Central
 EM_DASH = "—"
@@ -27,7 +33,9 @@ def staged(sid, owner, address, lane="pre_foreclosure", deadline=None, queue=Non
            "big_blob": "y" * 2000}
     if queue:
         raw["pretrace_check"] = {"queue": queue, "reason": check_reason, "fact_to_verify": fact, "deadline": deadline,
-                                 "codes": codes or [], "material": {"z": "z" * 500}}
+                                 "codes": codes or [], "material": {"z": "z" * 500},
+                                 "version": "pretrace-check-2", "context_generation": 0,
+                                 "checked_on": "2026-12-01", "recheck_on": "2026-12-02"}
     return {"id": sid, "county": "Davidson", "full_name": owner, "owner_name_records": owner.upper(),
             "property_address": f"{address}, Nashville, TN 37206", "pipeline_lead_key": slug or f"slug-{sid}",
             "raw_payload": raw, "phone_metadata": {"heavy": "w" * 2000}}
@@ -51,7 +59,7 @@ def fixture():
          "notes": {"brief": 1, "day": "2026-11-30",
                    "cards": {"a1": ["t", "2026-12-03"], "a2": ["t", "2026-12-10"], "a3": ["r", "2026-12-05"],
                              "a4": ["t", "2026-12-16"], "b1": ["t", "2026-12-09"]}}},
-        {"id": 2, "bot_source": "decision_engine", "status": "ok", "started_at": "2026-11-30T22:10:00+00:00",
+        {"id": 2, "bot_source": "pretrace_check", "status": "ok", "started_at": "2026-11-30T22:10:00+00:00",
          "finished_at": "2026-11-30T22:14:00+00:00"},
         {"id": 3, "bot_source": "mackie_wolf", "status": "failed", "started_at": "2026-11-30T21:05:00+00:00"},
         {"id": 4, "bot_source": "tn_probate", "status": "timed_out", "started_at": "2026-12-01T12:05:00+00:00"},
@@ -145,7 +153,7 @@ class BriefText(unittest.TestCase):
         self.assertEqual(state["day"], "2026-12-01")
 
     def test_reads_are_light(self):
-        self.assertLessEqual(len(self.client.reads), 9)
+        self.assertLessEqual(len(self.client.reads), 11)
         for read in self.client.reads:
             parts = [p.strip() for p in read["select"].split(",")]
             self.assertNotIn("*", read["select"], read)
@@ -277,6 +285,39 @@ class Sections(unittest.TestCase):
         self.assertEqual(mb.day_text("2026-12-01"), "Tue Dec 1")
 
 
+class FreshnessTests(unittest.TestCase):
+    def test_expired_future_old_version_or_old_context_cannot_recommend_spend(self):
+        for changed in ({"recheck_on": "2026-12-01"}, {"checked_on": "2026-12-02"},
+                        {"version": "pretrace-check-1"}, {"context_generation": 9},
+                        {"checked_on": "invalid"}, {"recheck_on": None}):
+            with self.subTest(changed=changed):
+                row = staged("x", "Ann Reed", "101 Oak St", queue="trace_now")
+                row["raw_payload"]["pretrace_check"].update(changed)
+                client = FakeClient(staging=[row])
+                built = compose(client)
+                self.assertIn("0 owners worth tracing now.", built["text"])
+                self.assertIn("Rerun the final check", built["text"])
+
+    def test_unread_context_cannot_recommend_spend(self):
+        client = FakeClient(staging=[staged("x", "Ann Reed", "101 Oak St", queue="trace_now")])
+        client.tables["pretrace_context_state"] = []
+        self.assertEqual(mb.read_cards(client, NOW)[0]["queue"], "verify_first")
+
+    def test_concurrent_hold_change_invalidates_brief_snapshot(self):
+        client = FakeClient(staging=[staged("x", "Ann Reed", "101 Oak St", queue="trace_now")])
+        original, reads = client.table, []
+
+        def table(name):
+            if name == "pretrace_context_state":
+                reads.append(name)
+                if len(reads) == 2:
+                    client.tables[name][0]["generation"] = 1
+            return original(name)
+
+        client.table = table
+        self.assertEqual(mb.read_cards(client, NOW)[0]["queue"], "verify_first")
+
+
 class _Broken:
     def table(self, name):
         raise ConnectionError("upstream timed out")
@@ -332,12 +373,35 @@ class Running(unittest.TestCase):
         _, sent, _ = self.run_bot(None, dry_run=False)
         self.assertIn("no database credentials", sent[0][1])
 
-    def test_main_exits_zero(self):
+    def test_main_fails_when_database_and_delivery_fail(self):
         with patch.object(mb, "_supabase", return_value=_Broken()), patch.object(_base, "_supabase", return_value=None), \
                 patch.object(mb._alert, "send_email", return_value=False), \
                 contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            self.assertEqual(mb.main(["--dry-run"]), 0)
+            self.assertEqual(mb.main(["--dry-run"]), 1)
+            self.assertEqual(mb.main([]), 1)
+
+    def test_main_reports_delivery_failure(self):
+        with patch.object(mb.MorningBriefBot, "run", return_value={"status": "not_sent", "sent": False}), \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(mb.main([]), 1)
+
+    def test_main_reports_failed_build_even_when_fallback_sent(self):
+        with patch.object(mb.MorningBriefBot, "run", return_value={"status": "failed", "sent": True}), \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(mb.main([]), 1)
+
+    def test_main_reports_unexpected_exception_without_exception_text(self):
+        output = io.StringIO()
+        with patch.object(mb.MorningBriefBot, "run", side_effect=RuntimeError("sensitive response")), \
+                contextlib.redirect_stderr(output):
+            self.assertEqual(mb.main([]), 1)
+        self.assertNotIn("sensitive response", output.getvalue())
+
+    def test_main_success_and_successful_dry_run(self):
+        with patch.object(mb.MorningBriefBot, "run", return_value={"status": "ok", "sent": True}):
             self.assertEqual(mb.main([]), 0)
+        with patch.object(mb.MorningBriefBot, "run", return_value={"status": "dry_run", "sent": False}):
+            self.assertEqual(mb.main(["--dry-run"]), 0)
 
     def test_side_reads_fail_soft(self):
         client = fixture()

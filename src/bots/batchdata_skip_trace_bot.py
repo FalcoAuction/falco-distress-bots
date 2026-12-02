@@ -39,6 +39,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from ._warn_gate import is_tn_warn
 from ._land_qualification import GATE_FIELDS, land_gate
 from ._base import BotBase, _supabase
+from ._paid import PaidLookupBlocked, paid_run, qualified_trace_input
 from ._provenance import record_field
 
 try:
@@ -174,6 +175,7 @@ class BatchDataSkipTraceBot(BotBase):
     def scrape(self) -> List[Any]:
         return []
 
+    @paid_run
     def run(self) -> Dict[str, Any]:
         started = datetime.now(timezone.utc)
         self._report_health(
@@ -263,8 +265,13 @@ class BatchDataSkipTraceBot(BotBase):
 
                 # API call
                 try:
-                    phones = self._skip_trace_one(api_key, addr_payload, owner)
+                    phones = self._skip_trace_one(api_key, addr_payload, owner, client=client, row=row)
                     consecutive_errors = 0
+                except PaidLookupBlocked as exc:
+                    attempted -= 1
+                    cost_estimate -= 0.10
+                    self.logger.info("paid lookup held id=%s reason=%s", row["id"], exc)
+                    continue
                 except Exception as e:
                     api_errors += 1
                     consecutive_errors += 1
@@ -385,7 +392,7 @@ class BatchDataSkipTraceBot(BotBase):
                 try:
                     q = (
                         client.table(table)
-                        .select("id, property_address, owner_name_records, "
+                        .select("id, pipeline_lead_key, phone, email, property_address, owner_name_records, "
                                 "full_name, county, priority_score, "
                                 "phone_metadata, distress_type, " + GATE_FIELDS
                             + (",staging_status" if table == "homeowner_requests_staging" else ""))
@@ -454,11 +461,11 @@ class BatchDataSkipTraceBot(BotBase):
 
     # ── API call ───────────────────────────────────────────────────────────
     def _skip_trace_one(
-        self, api_key: str, address: Dict[str, str], owner_name: str
+        self, api_key: str, address: Dict[str, str], owner_name: str, *, client=None, row=None
     ) -> List[Dict[str, Any]]:
         """Single skip-trace call. Tries with owner_name first, then
         retries without if no result (some matches need to be name-free)."""
-        phones, person = self._post(api_key, address, owner_name or None)
+        phones, person = self._post(api_key, address, owner_name or None, client=client, row=row)
         if phones:
             person_match = self._person_name_matches(owner_name, person)
             return self._annotate_phones(
@@ -470,14 +477,23 @@ class BatchDataSkipTraceBot(BotBase):
         # An address-only retry is a second paid call that returns whoever
         # lives there, not the owner. Off unless explicitly enabled.
         if owner_name and _env_on("FALCO_SKIPTRACE_ADDRESS_FALLBACK"):
-            phones, person = self._post(api_key, address, None)
+            try:
+                phones, person = self._post(api_key, address, None, client=client, row=row)
+            except PaidLookupBlocked:
+                return []  # The first call happened; a revoked clearance forbids the second.
             if phones:
                 return self._annotate_phones(phones, "address_only", 0.45, False)
         return []
 
     def _post(
-        self, api_key: str, address: Dict[str, str], owner_name: Optional[str]
+        self, api_key: str, address: Dict[str, str], owner_name: Optional[str], *, client=None, row=None
     ) -> Tuple[List[Dict[str, Any]], Optional[Dict[str, Any]]]:
+        current = qualified_trace_input(client, row)
+        address = _parse_address(current.get("property_address") or "")
+        if not address:
+            raise PaidLookupBlocked("qualified_address_missing")
+        if owner_name is not None:
+            owner_name = current.get("owner_name_records") or current.get("full_name")
         payload = {"requests": [{"propertyAddress": address}]}
         if owner_name:
             payload["requests"][0]["ownerName"] = owner_name

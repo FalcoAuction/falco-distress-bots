@@ -13,12 +13,17 @@ on:
 # earlier one complete and just queue the next. Previously concurrent
 # crons (May 3, May 4) auto-cancelled each other. weekly_heavy.yml
 # shares this group so it queues behind a daily run instead of racing it.
+permissions:
+  contents: read
+
 concurrency:
   group: falco-daily-pipeline
   cancel-in-progress: false
 
 jobs:
   run-pipeline:
+    # Production credentials must not run code from an unmerged branch.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     # The runner's own budget (FALCO_RUN_BUDGET_MIN) is 75 min with a 10
     # min reserve for the critical tail, so this cap is a backstop, not
@@ -26,6 +31,10 @@ jobs:
     timeout-minutes: 90
 
     env:
+      # Release hold: data spending and outbound actions require a later release.
+      FALCO_PAID_DATA_ENABLED: "0"
+      FALCO_OUTREACH_ENABLED: "0"
+      FALCO_ENABLE_LEGACY_STAGES: "0"
       # ===== Bot scrapers (write directly to Supabase) =====
       # Bots ingest leads from public sources and upsert into the
       # falco-site Supabase homeowner_requests table. The dialer + /admin
@@ -155,7 +164,7 @@ jobs:
           restore-keys: comptroller-statewide-v2-
 
       - name: Restore debtor-match progress (small, saved every run)
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: data/comptroller/debtor_tried.json
           key: comptroller-tried-${{ github.run_id }}
@@ -204,6 +213,13 @@ jobs:
               data/candidate_cursors
               data/fl_miami_tax
           key: candidate-cursors-${{ github.run_id }}
+
+      - name: Save debtor-match progress even when alert delivery fails
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: data/comptroller/debtor_tried.json
+          key: comptroller-tried-${{ github.run_id }}
 
       - name: Upload run status artifacts
         if: always()

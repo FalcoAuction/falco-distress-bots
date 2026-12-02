@@ -2,8 +2,8 @@ name: Falco Morning Brief
 
 # One short plain-text email a day about the pilot worklist
 # (src.bots.morning_brief). Plain code, no model call, a handful of light
-# database reads. Never fails the job: a brief that cannot be built is
-# itself a two-line email.
+# database reads. Build or delivery failures fail the job visibly; a
+# brief that cannot be built also attempts a two-line diagnostic email.
 
 on:
   workflow_dispatch:
@@ -13,12 +13,16 @@ on:
     # 7:30 am Central. Scheduled runs can also start some minutes late.
     - cron: "30 12 * * *"
 
+permissions:
+  contents: read
+
 concurrency:
   group: falco-morning-brief
   cancel-in-progress: false
 
 jobs:
   brief:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
 
@@ -44,7 +48,9 @@ jobs:
         # Same requirements as the daily pipeline, without the browser
         # binaries: the brief makes no outside requests but the database
         # and the email API.
-        run: pip install -r requirements.txt
+        run: |
+          python -m pip install --upgrade 'pip>=26.2.0'
+          python -m pip install -r requirements.txt
 
       - name: Send the morning brief
         run: python -m src.bots.morning_brief

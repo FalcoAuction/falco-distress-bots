@@ -1,8 +1,11 @@
 """Free, explicitly enumerated county files. No arbitrary lead-supplied URLs."""
 from __future__ import annotations
 
+import csv
 import hashlib
+import io
 import time
+import zipfile
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 from urllib.robotparser import RobotFileParser
@@ -16,6 +19,32 @@ from ._hamilton_tax_sale import list_url, info_url
 
 class SourceUnavailable(RuntimeError):
     pass
+
+
+def validate_county_archive(url, content):
+    # A 200 response with a changed/empty CSV is not proof that a parcel was
+    # paid or removed. Validate the inputs before either reviewer sees them.
+    required = {
+        HAMILTON_TRUSTEE_URL: {"Map", "Group", "Parcel", "Bill Year", "Owner Name 1", "Grand Totals",
+                              "Current County Owed", "Current Mun Owed", "Current Stw Owed", "E and R Pickup Owed"},
+        HAMILTON_ASSESSOR_URL: {"MAP", "GROUP", "PARCEL", "OWNER_NAME_1", "APPRAISED_VALUE"},
+    }.get(url)
+    if required is None:
+        return
+    try:
+        with zipfile.ZipFile(io.BytesIO(content)) as archive:
+            name = next(n for n in archive.namelist() if n.lower().endswith(".csv"))
+            with archive.open(name) as stream:
+                reader = csv.DictReader(io.TextIOWrapper(stream, encoding="latin-1", newline=""))
+                if not required.issubset(reader.fieldnames or []):
+                    raise SourceUnavailable("county_csv_schema_changed")
+                first = next(reader, None)
+                if not first or any(first.get(k) is None for k in required):
+                    raise SourceUnavailable("county_csv_empty_or_incomplete")
+    except (zipfile.BadZipFile, StopIteration, csv.Error, RuntimeError, EOFError) as exc:
+        if isinstance(exc, SourceUnavailable):
+            raise
+        raise SourceUnavailable("county_archive_unreadable") from None
 
 
 class FreeCountySources:
@@ -83,6 +112,8 @@ class FreeCountySources:
             if response.status_code == 200 and any(word in response.content[:2000].lower()
                     for word in (b"captcha", b"access denied", b"just a moment")):
                 raise SourceUnavailable("access_challenge")
+            if response.status_code == 200:
+                validate_county_archive(url, response.content)
             self.cache[url] = response
             return response
         except (requests.RequestException, SourceUnavailable) as exc:

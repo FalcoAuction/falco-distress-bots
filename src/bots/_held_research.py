@@ -36,13 +36,14 @@ def card_for(row):
 def fingerprint(row, source_version=""):
     # Do not let our own reviewer output or bookkeeping reopen a dead end.
     raw = row.get("raw_payload") or {}
-    inputs = {k: v for k, v in raw.items() if not k.endswith("_review")
-              and k not in {"pretrace_check", "held_research"}}
+    inputs = {k: v for k, v in raw.items()
+              if k not in {"pilot_review", "cre_review", "pretrace_check", "held_research"}}
     card = raw.get("pilot_review") or {}
     return digest(stable({"version": VERSION,
                          "row": {k: v for k, v in row.items() if k not in
-                                 {"raw_payload", "pretrace_generation", "staged_at", "phone_metadata"}},
-                         "inputs": inputs, "manual": card if card.get("manual") else False})) + ":" + source_version
+                                 {"raw_payload", "pretrace_generation", "staged_at"}},
+                         "inputs": inputs, "lane": card_for(row).get("lane"),
+                         "manual": card if card.get("manual") else False})) + ":" + source_version
 
 
 def eligible(row):
