@@ -327,8 +327,10 @@ def portal_url(server_relative: str) -> str:
     return "https://floridarevenue.com" + quote(server_relative)
 
 
-def list_files(session, kind: str, year: int) -> List[Dict[str, Any]]:
-    folder = FOLDER.format(kind=kind, year=year)
+def list_files(session, kind: str, year: int, phase: str = "F") -> List[Dict[str, Any]]:
+    if phase not in {"F", "P"}:
+        raise ValueError("DOR roll phase must be F or P")
+    folder = FOLDER.format(kind=kind, year=year).replace(f"{year}F", f"{year}{phase}")
     res = session.get(LIST_API.format(folder=quote(folder)), timeout=60,
                       headers={"Accept": "application/json;odata=nometadata"})
     if res.status_code != 200:
@@ -342,11 +344,19 @@ def file_county(name: str) -> Optional[int]:
     return int(m.group(1)) if m else None
 
 
+def _roll_rank(name: str) -> Optional[Tuple[int, int]]:
+    """Assessment year outranks phase; final outranks preliminary within year."""
+    match = re.search(r"\b(Final|Preliminary)\s+(?:NAL|NAP)\s+(\d{4})\b", name, re.I)
+    return (int(match.group(2)), int(match.group(1).lower() == "final")) if match else None
+
+
 def open_roll(session, log, year: int, counties: Iterable[str] = TARGET_COUNTIES,
               refresh: bool = True) -> Optional[FlRoll]:
     """Open data/fl_dor/roll.sqlite, first bringing it up to date with the
     portal when refresh=True.
 
+    Per county, prefer current final, current preliminary, previous final,
+    then previous preliminary. Never downgrade a cached assessment vintage.
     Only counties whose file changed are re-downloaded. If the portal is
     unreachable, an existing cache is used as-is (the roll changes twice a
     year, so a stale cache is still good). Pipeline bots open with
@@ -357,20 +367,36 @@ def open_roll(session, log, year: int, counties: Iterable[str] = TARGET_COUNTIES
     db.executescript(SCHEMA)
     wanted = {TARGET_COUNTIES[c] for c in counties}
     for kind, folder_kind in (("NAL", "NAL"), ("NAP", "NAP")) if refresh else ():
-        files = []
-        for y in (year, year - 1):
-            files = list_files(session, folder_kind, y)
-            if files:
+        selected = {}
+        missing = set(wanted)
+        cached = {co: db.execute("SELECT name, modified FROM source WHERE kind = ? AND co_no = ?",
+                                 (kind, co)).fetchone() for co in wanted}
+        for y, phase in ((year, "F"), (year, "P"), (year - 1, "F"), (year - 1, "P")):
+            # A failed/missing current listing must not turn a previous-year
+            # file into an apparent refresh of newer cached county data.
+            for co in list(missing):
+                seen = cached[co]
+                rank = _roll_rank(seen[0]) if seen else None
+                if seen and (rank is None or rank > (y, int(phase == "F"))):
+                    log.warning(f"DOR {kind} {co}: retaining cached {seen[0]}; no newer file verified")
+                    missing.remove(co)
+            if not missing:
                 break
-        if not files:
-            log.warning(f"DOR {kind}: portal listing unavailable; using cached roll")
-            continue
-        for f in files:
-            co = file_county(f["Name"])
-            if co not in wanted:
-                continue
-            seen = db.execute("SELECT modified FROM source WHERE kind = ? AND co_no = ?", (kind, co)).fetchone()
-            if seen and seen[0] == f["TimeLastModified"]:
+            try:
+                files = list_files(session, folder_kind, y, phase=phase)
+            except (OSError, ValueError) as exc:
+                log.warning(f"DOR {kind} {y}{phase}: listing unavailable ({type(exc).__name__})")
+                files = []
+            for f in files:
+                co = file_county(f["Name"])
+                if co in missing and _roll_rank(f["Name"]) == (y, int(phase == "F")):
+                    selected[co] = f
+                    missing.remove(co)
+        if missing:
+            log.warning(f"DOR {kind}: no file verified for county numbers {sorted(missing)}; using any cached roll")
+        for co, f in selected.items():
+            seen = cached[co]
+            if seen and seen[0] == f["Name"] and seen[1] == f["TimeLastModified"]:
                 continue
             path = os.path.join(DATA_DIR, f"{kind}_{co}.zip")
             res = session.get(portal_url(f["ServerRelativeUrl"]), timeout=600, stream=True)
