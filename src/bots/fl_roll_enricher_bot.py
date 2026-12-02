@@ -100,6 +100,8 @@ class FlRollEnricherBot(BotBase):
 
     def _enrich(self, roll, lead: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         """{} = already enriched, None = no parcel found, else the update."""
+        if lead.get("_court_subject_unverified"):
+            return {}  # Candidate parcels live on the research card, not the subject-property columns.
         if lead.get("_fl_parcel"):
             return {}
         county = lead.get("county") or lead.get("_county")
@@ -151,7 +153,7 @@ class FlRollEnricherBot(BotBase):
     def _leads(self, client, table: str):
         cols = (_SELECT + ", _county:raw_payload->>county, _parcel_id:raw_payload->>parcel_id, "
                 "_fl_parcel:raw_payload->fl_parcel, "
-                "_fl_tpp:raw_payload->fl_tpp")
+                "_fl_tpp:raw_payload->fl_tpp, _court_subject_unverified:raw_payload->court_subject_unverified")
         last_id = None
         for _ in range(self.max_pages):
             q = client.table(table).select(cols)

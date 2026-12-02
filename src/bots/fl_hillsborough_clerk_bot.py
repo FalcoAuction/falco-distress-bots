@@ -33,6 +33,7 @@ from typing import Any, Dict, List
 
 from ._base import BotBase, LeadPayload
 from ._fl_clerk import civil_case, group_cases, probate_case, read_rows
+from ._fl_expansion import cached_roll, enabled, review_case
 
 BASE = "https://publicrec.hillsclerk.com"
 DIRS = (("Civil/dailyfilings", "CivilFiling_"), ("Probate/dailyfilings", "ProbateFiling_"))
@@ -78,6 +79,17 @@ class FlHillsboroughClerkBot(BotBase):
         return [f"{BASE}/{folder}/{n}" for n in names[-LOOKBACK_DAYS:]]
 
     def _lead(self, c: Dict[str, Any], url: str) -> LeadPayload:
+        lead = self._legacy_lead(c, url)
+        if not enabled():
+            return lead
+        roll = cached_roll()
+        try:
+            return review_case(lead, c, roll)
+        finally:
+            if roll:
+                roll.db.close()
+
+    def _legacy_lead(self, c: Dict[str, Any], url: str) -> LeadPayload:
         key = self.make_lead_key(self.name, c["case_number"])
         raw = {"source": "hillsclerk_daily", "state": "FL", "county": "hillsborough", "file": url, **c}
         if c["kind"] == "probate":

@@ -1,0 +1,291 @@
+[
+  {
+    "name": "fl_hardee_foreclosure",
+    "county": "Hardee",
+    "signal": "sale",
+    "module": "_fl_south_sales",
+    "parser": "parse_hardee",
+    "url": "https://www.hardeeclerk.com/departments/circuit-civil/foreclosure-sales/",
+    "format": "html",
+    "hosts": [
+      "www.hardeeclerk.com"
+    ],
+    "reviewed_on": "2026-12-02",
+    "access_basis": "Clerk intentionally publishes an open foreclosure sale report; reviewed robots permits this path and reviewed site terms contain no automation or business-use prohibition. This does not authorize court-portal automation.",
+    "policy_urls": [
+      "https://www.hardeeclerk.com/privacy-policy/"
+    ],
+    "policy_sha256": {
+      "https://www.hardeeclerk.com/privacy-policy/": "650c64c7557cd7bb184f6b263daa492e066dd1f7698d32847512d345d57cbc32"
+    }
+  },
+  {
+    "name": "fl_desoto_foreclosure",
+    "county": "DeSoto",
+    "signal": "sale",
+    "module": "_fl_south_sales",
+    "parser": "parse_desoto",
+    "url": "https://www.desotoclerk.com/clerk-services/foreclosure-sales/",
+    "format": "html",
+    "hosts": [
+      "www.desotoclerk.com"
+    ],
+    "reviewed_on": "2026-12-02",
+    "access_basis": "Clerk intentionally publishes an open foreclosure sale report; reviewed robots permits this path and reviewed site terms contain no automation or business-use prohibition. This does not authorize court-portal automation.",
+    "policy_urls": [
+      "https://www.desotoclerk.com/privacy-policy/"
+    ],
+    "policy_sha256": {
+      "https://www.desotoclerk.com/privacy-policy/": "624a3fbb4e103fb827d4f7436401c9f8e3e7783a005755b0155d9eb5765e0b8d"
+    }
+  },
+  {
+    "name": "fl_calhoun_foreclosure",
+    "county": "Calhoun",
+    "signal": "sale",
+    "module": "_fl_south_sales",
+    "parser": "parse_calhoun",
+    "url": "https://calhounclerk.com/court-services/property-sales/foreclosure-sales/",
+    "format": "html",
+    "hosts": [
+      "calhounclerk.com"
+    ],
+    "reviewed_on": "2026-12-02",
+    "access_basis": "Clerk intentionally publishes an open foreclosure sale report; reviewed robots permits this path and reviewed site terms contain no automation or business-use prohibition. This does not authorize court-portal automation.",
+    "policy_urls": [
+      "https://calhounclerk.com/privacy-policy/"
+    ],
+    "policy_sha256": {
+      "https://calhounclerk.com/privacy-policy/": "ec5aa149fd36ce958f67bac5716b867c1e709036b870d9448ee9e51e218e319d"
+    }
+  },
+  {
+    "name": "fl_okeechobee_foreclosure",
+    "county": "Okeechobee",
+    "signal": "sale",
+    "module": "_fl_south_sales",
+    "parser": "parse_okeechobee",
+    "url": "https://myokeeclerk.com/foreclosures",
+    "format": "html",
+    "hosts": [
+      "myokeeclerk.com"
+    ],
+    "reviewed_on": "2026-12-02",
+    "access_basis": "Public clerk HTML list; robots permits path with10-second crawl delay. Official email/public-record disclaimer reviewed. Ancillary vendor privacy URL returned403; no automation restriction observed on clerk list. No portal automation.",
+    "policy_urls": [],
+    "policy_sha256": {}
+  },
+  {
+    "name": "fl_highlands_foreclosure",
+    "county": "Highlands",
+    "signal": "sale",
+    "module": "_fl_south_sales",
+    "parser": "parse_highlands",
+    "url": "https://webfiles.highlandsclerkfl.gov/ForeClosure/ClerkSaleCalendar.pdf",
+    "format": "pdf",
+    "hosts": [
+      "webfiles.highlandsclerkfl.gov"
+    ],
+    "reviewed_on": "2026-12-02",
+    "access_basis": "Clerk explicitly links nightly public PDF. File-host robots returned404; no separate site terms located and no automation restriction observed on publication page. Limited to named public report; terms absence is not a blanket automation grant.",
+    "policy_urls": [],
+    "policy_sha256": {}
+  },
+  {
+    "name": "fl_taylor_foreclosure",
+    "county": "Taylor",
+    "signal": "sale",
+    "module": "_fl_north_sales",
+    "parser": "parse_taylor",
+    "url": "https://taylorclerk.com/departments/foreclosure-sales/",
+    "format": "html",
+    "hosts": [
+      "taylorclerk.com"
+    ],
+    "reviewed_on": "2026-12-02",
+    "access_basis": "Clerk intentionally publishes an open foreclosure sale report; reviewed robots permits this path and reviewed site terms contain no automation or business-use prohibition. This does not authorize court-portal automation.",
+    "policy_urls": [
+      "https://taylorclerk.com/privacy-policy/"
+    ],
+    "policy_sha256": {
+      "https://taylorclerk.com/privacy-policy/": "6881050cd94e1f144cac28157aca0ad7d54352771b38bdb1f36818052c1e79ba"
+    }
+  },
+  {
+    "name": "fl_dixie_foreclosure",
+    "county": "Dixie",
+    "signal": "sale",
+    "module": "_fl_north_sales",
+    "parser": "parse_dixie",
+    "url": "https://dixieclerk.com/departments-services/court-services/foreclosure-sales/",
+    "format": "html",
+    "hosts": [
+      "dixieclerk.com"
+    ],
+    "reviewed_on": "2026-12-02",
+    "access_basis": "Clerk intentionally publishes an open foreclosure sale report; reviewed robots permits this path and reviewed site terms contain no automation or business-use prohibition. This does not authorize court-portal automation.",
+    "policy_urls": [],
+    "policy_sha256": {}
+  },
+  {
+    "name": "fl_madison_foreclosure",
+    "county": "Madison",
+    "signal": "sale",
+    "module": "_fl_north_sales",
+    "parser": "parse_madison",
+    "url": "https://www.madisonclerk.com/departments-services/property-sales/foreclosure-sales/",
+    "format": "html",
+    "hosts": [
+      "www.madisonclerk.com"
+    ],
+    "reviewed_on": "2026-12-02",
+    "access_basis": "Clerk intentionally publishes an open foreclosure sale report; reviewed robots permits this path and reviewed site terms contain no automation or business-use prohibition. This does not authorize court-portal automation.",
+    "policy_urls": [
+      "https://www.madisonclerk.com/privacy-policy/"
+    ],
+    "policy_sha256": {
+      "https://www.madisonclerk.com/privacy-policy/": "ff1251af7930f5cfad819370ab0d0324b065a0e40590b839e1cf6d39d2941ba9"
+    }
+  },
+  {
+    "name": "fl_suwannee_foreclosure",
+    "county": "Suwannee",
+    "signal": "sale",
+    "module": "_fl_north_sales",
+    "parser": "parse_suwannee",
+    "url": "https://www.suwgov.org/court-services/foreclosures/",
+    "format": "docx",
+    "hosts": [
+      "www.suwgov.org"
+    ],
+    "reviewed_on": "2026-12-02",
+    "access_basis": "Clerk intentionally publishes an open foreclosure sale report; reviewed robots permits this path and reviewed site terms contain no automation or business-use prohibition. This does not authorize court-portal automation.",
+    "policy_urls": [],
+    "discovery": "discover_suwannee_docx",
+    "policy_sha256": {}
+  },
+  {
+    "name": "fl_bay_foreclosure",
+    "county": "Bay",
+    "signal": "sale",
+    "module": "_fl_bay_sales",
+    "parser": "parse_bay",
+    "url": "https://apps.baycoclerk.com/Downloads/ForeclosureSales.pdf",
+    "format": "pdf",
+    "hosts": [
+      "apps.baycoclerk.com",
+      "www.baycoclerk.com"
+    ],
+    "reviewed_on": "2026-12-02",
+    "access_basis": "Intentionally published free clerk report; no login, CAPTCHA, click-through or automation/business-use prohibition observed; robots permits published report. No interactive docket automation.",
+    "policy_urls": [
+      "https://www.baycoclerk.com/privacy-policy/"
+    ],
+    "policy_sha256": {
+      "https://www.baycoclerk.com/privacy-policy/": "4f88c9b9b163b07236bb4e5d44d18b225951a68fe3a1b7109decb8fdc5913cd7"
+    }
+  },
+  {
+    "name": "fl_osceola_foreclosure",
+    "county": "Osceola",
+    "signal": "sale",
+    "module": "_fl_central_foreclosure",
+    "parser": "parse_osceola",
+    "url": "https://courts.osceolaclerk.com/reports/CivilMortgageForeclosuresWeb.pdf",
+    "format": "pdf",
+    "hosts": [
+      "courts.osceolaclerk.com"
+    ],
+    "reviewed_on": "2026-12-02",
+    "access_basis": "Intentionally published free clerk report; no login, CAPTCHA, click-through or automation/business-use prohibition observed; robots permits published report. No interactive docket automation.",
+    "policy_urls": [],
+    "policy_sha256": {}
+  },
+  {
+    "name": "fl_sumter_foreclosure",
+    "county": "Sumter",
+    "signal": "sale",
+    "module": "_fl_central_foreclosure",
+    "parser": "parse_sumter",
+    "url": "https://www.sumterclerk.com/courts/foreclosures/foreclosure-sales/",
+    "format": "html",
+    "hosts": [
+      "www.sumterclerk.com"
+    ],
+    "reviewed_on": "2026-12-02",
+    "access_basis": "Intentionally published free clerk report; no login, CAPTCHA, click-through or automation/business-use prohibition observed; robots permits published report. No interactive docket automation.",
+    "policy_urls": [],
+    "policy_sha256": {}
+  },
+  {
+    "name": "fl_hernando_filings",
+    "county": "Hernando",
+    "signal": "filing",
+    "module": "_fl_central_foreclosure",
+    "parser": "parse_hernando_filings",
+    "url": "https://hernandoclerk.com/court-services/foreclosure-information/foreclosure-sale-lists/",
+    "format": "pdf",
+    "hosts": [
+      "hernandoclerk.com"
+    ],
+    "reviewed_on": "2026-12-02",
+    "access_basis": "Clerk publishes monthly filing and scheduled-sale PDFs. Patrick explicitly accepted download liability terms on2026-12-02. Robots permits published uploads with10-second delay. Local OCR; no interactive court search.",
+    "policy_urls": [
+      "https://hernandoclerk.com/court-services/foreclosure-information/foreclosure-sale-lists/"
+    ],
+    "policy_sha256": {
+      "https://hernandoclerk.com/court-services/foreclosure-information/foreclosure-sale-lists/": "b4f2fec168110aa8f1a4c1134b2771c43d55dad911648dd6a23b2aa43e2cdfb0"
+    },
+    "policy_section": "hernando_disclaimer",
+    "discovery": "discover_hernando_reports",
+    "discovery_args": {
+      "kind": "filings",
+      "filings_limit": 1
+    }
+  },
+  {
+    "name": "fl_hernando_foreclosure",
+    "county": "Hernando",
+    "signal": "sale",
+    "module": "_fl_central_foreclosure",
+    "parser": "parse_hernando_sales",
+    "url": "https://hernandoclerk.com/court-services/foreclosure-information/foreclosure-sale-lists/",
+    "format": "pdf",
+    "hosts": [
+      "hernandoclerk.com"
+    ],
+    "reviewed_on": "2026-12-02",
+    "access_basis": "Clerk publishes monthly filing and scheduled-sale PDFs. Patrick explicitly accepted download liability terms on2026-12-02. Robots permits published uploads with10-second delay. Local OCR; no interactive court search.",
+    "policy_urls": [
+      "https://hernandoclerk.com/court-services/foreclosure-information/foreclosure-sale-lists/"
+    ],
+    "policy_sha256": {
+      "https://hernandoclerk.com/court-services/foreclosure-information/foreclosure-sale-lists/": "b4f2fec168110aa8f1a4c1134b2771c43d55dad911648dd6a23b2aa43e2cdfb0"
+    },
+    "policy_section": "hernando_disclaimer",
+    "discovery": "discover_hernando_reports",
+    "discovery_args": {
+      "kind": "sales"
+    }
+  },
+  {
+    "name": "fl_holmes_foreclosure",
+    "county": "Holmes",
+    "signal": "sale",
+    "module": "_fl_holmes_sales",
+    "parser": "parse_holmes",
+    "url": "https://holmesclerk.com/courts/foreclosures-tax-deeds/foreclosures/",
+    "format": "html",
+    "hosts": [
+      "holmesclerk.com"
+    ],
+    "reviewed_on": "2026-12-02",
+    "access_basis": "Open clerk sale list explicitly offered as public service. Robots200 contains comments only. Reviewed privacy terms require lawful intended use; no automation prohibition found.",
+    "policy_urls": [
+      "https://holmesclerk.com/about/privacy-policy/"
+    ],
+    "policy_sha256": {
+      "https://holmesclerk.com/about/privacy-policy/": "d2124a6fc43e26be15c85097529b723c65fe21f9f9f3260b863f38d4ae96cf3e"
+    }
+  }
+]

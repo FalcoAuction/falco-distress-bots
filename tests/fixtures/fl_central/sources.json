@@ -1,0 +1,40 @@
+{
+  "retrieved": "2026-12-02",
+  "purpose": "Offline parser regression fixtures from explicitly published clerk reports. Names are public case parties, not independently verified property owners.",
+  "files": [
+    {
+      "file": "hernando_filings_oct2026.pdf",
+      "source_url": "https://hernandoclerk.com/wp-content/uploads/_Documents/Foreclosures/Foreclosures%20Filed%20By%20Month/2026/10%20-%20October%202026%20Forclosure%20Cases%20Files.pdf",
+      "sha256": "1beccbba691d2d7af0d820574fab3d99b59db2e34a8b31cecb2bb7a65d02baad",
+      "transformation": "none"
+    },
+    {
+      "file": "hernando_sales_dec03_2026.pdf",
+      "source_url": "https://hernandoclerk.com/wp-content/uploads/_Documents/Foreclosures/Foreclosure%20Sale%20Lists/2026/12-December/December%2003%202026%20Sales%20List.pdf",
+      "sha256": "81c07c1eb872895955c352a9a74ab46da9a2f5018063301790de04fd49167faf",
+      "transformation": "none"
+    },
+    {
+      "file": "osceola_sales.pdf",
+      "source_url": "https://courts.osceolaclerk.com/reports/CivilMortgageForeclosuresWeb.pdf",
+      "sha256": "648dd2b0aa8fdf2cb599df96618fd792d2e3f745b6391de6cc5657331f01b651",
+      "transformation": "none"
+    },
+    {
+      "file": "hernando_reports.html",
+      "source_url": "https://hernandoclerk.com/court-services/foreclosure-information/foreclosure-sale-lists/",
+      "sha256": "28eb9cdae6b93329cf0474e4b15b3cd64f12a404f736af8d32d7ff627d925cc8",
+      "transformation": "Relevant 2026 report anchors only"
+    },
+    {
+      "file": "sumter_sales.html",
+      "source_url": "https://www.sumterclerk.com/courts/foreclosures/foreclosure-sales/",
+      "sha256": "874ea29edb01f03eefce6fc7768f6a524a2cd65c52ea51d2d4d79974aa6ea109",
+      "transformation": "main element only; all 43 sale cards retained; trailing whitespace stripped"
+    }
+  ],
+  "ocr_fixtures": {
+    "hernando_filings_oct2026_ocr.json": "Local Tesseract 5.4.0, 300 dpi, PSM 3, tuple [text, page, method]; whitespace not manually corrected.",
+    "hernando_sales_dec03_2026_ocr.json": "Local Tesseract 5.4.0, 300 dpi, PSM 6, tuple [text, page, method]; text not manually corrected."
+  }
+}
