@@ -1,0 +1,36 @@
+{
+  "observed_on": "2026-12-02",
+  "scope": "Direct published report index and PDFs only; no search portal or agreement acceptance.",
+  "files": [
+    {
+      "file": "arapahoe_index.html",
+      "source_url": "https://foreclosuresearch.arapahoegov.com/Foreclosure/report?t=2",
+      "sha256": "411d1c0d18c903300f6f67ace53882ee0cce1226223cf7c33616602b8fecc7f3",
+      "download_sha256": "00d97723fb55bc0b51a75883e8b5ab98f1ffc127f16808c409c49dbbf34c4e67",
+      "fixture_normalization": "Trim trailing whitespace and normalize line endings; visible report links unchanged."
+    },
+    {
+      "file": "jefferson_index.html",
+      "source_url": "https://gts.co.jefferson.co.us/report?t=7",
+      "sha256": "ad6110e4dbf1649d682f4500e839088e01a984a4ec9e905c7fc35d80bb586979",
+      "download_sha256": "db56cccf80ea27232803330970ef5de13b061906e7d3335b05e8d075fbc6f3b8",
+      "fixture_normalization": "Trim trailing whitespace and normalize line endings; visible report links unchanged."
+    },
+    {
+      "file": "arapahoe_2026-11-25.pdf",
+      "source_url": "https://foreclosuresearch.arapahoegov.com/Foreclosure/Report_Files/11.25.26%20Notices%20of%20Election%20and%20Demand.pdf",
+      "sha256": "88080614677f172e4ca1a7cf631c3c2d85ea375375f4f1d65b13ee45ec00a750"
+    },
+    {
+      "file": "jefferson_2026-11-25.pdf",
+      "source_url": "https://gts.co.jefferson.co.us/Report_Files/NED%2011-25-2026.pdf",
+      "sha256": "d2726ad960f28ba0e519804e2e36ebabe440a095266ea8ff7c1b6faae63586a6"
+    },
+    {
+      "file": "jefferson_2026-11-12.pdf",
+      "source_url": "https://gts.co.jefferson.co.us/Report_Files/NED%2011-12-2026.pdf",
+      "sha256": "8789a71f6ac928738ba4cd662db9188a630764f65036b2bd6cfebb79de1f5a4e",
+      "visual_check": "Page2 J2600392 Address field is blank in the PDF; no parser inference."
+    }
+  ]
+}

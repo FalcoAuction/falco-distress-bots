@@ -1,0 +1,58 @@
+[
+  {
+    "county": "Arapahoe",
+    "bot_source": "co_arapahoe_ned",
+    "reviewed_on": "2026-12-02",
+    "index_url": "https://foreclosuresearch.arapahoegov.com/Foreclosure/report?t=2",
+    "pdf_prefix": "https://foreclosuresearch.arapahoegov.com/Foreclosure/Report_Files/",
+    "hosts": [
+      "foreclosuresearch.arapahoegov.com",
+      "www.arapahoeco.gov"
+    ],
+    "policy_urls": [
+      "https://foreclosuresearch.arapahoegov.com/Foreclosure/reports",
+      "https://www.arapahoeco.gov/Your-County/County-Departments/Information-Technology/Privacy-Policy"
+    ],
+    "policy_sha256": {
+      "https://foreclosuresearch.arapahoegov.com/Foreclosure/reports": "9e9c40471bcec54ccad242c7f4965501e6052a22510484c99ca366ae8124a567",
+      "https://www.arapahoeco.gov/Your-County/County-Departments/Information-Technology/Privacy-Policy": "5ce3297b7bd7e1ab4bbb79267cc22d407957e6fca734b08cebb3b3904b6cd336"
+    },
+    "robots_redirects": {
+      "https://foreclosuresearch.arapahoegov.com/robots.txt": "https://foreclosuresearch.arapahoegov.com/foreclosure/robots.txt"
+    },
+    "access_basis": "Published reports only. Reviewed policies contain no automated-access prohibition. No search agreement accepted; not an express bulk license.",
+    "policy_sections": {
+      "https://www.arapahoeco.gov/Your-County/County-Departments/Information-Technology/Privacy-Policy": [
+        "Every access to this site results in logged information.",
+        "Please direct questions or comments about this site to AskAC@arapahoegov.com ."
+      ]
+    }
+  },
+  {
+    "county": "Jefferson",
+    "bot_source": "co_jefferson_ned",
+    "reviewed_on": "2026-12-02",
+    "index_url": "https://gts.co.jefferson.co.us/report?t=7",
+    "pdf_prefix": "https://gts.co.jefferson.co.us/Report_Files/",
+    "hosts": [
+      "gts.co.jefferson.co.us",
+      "www.jeffco.us"
+    ],
+    "policy_urls": [
+      "https://gts.co.jefferson.co.us/reports",
+      "https://www.jeffco.us/2845/Privacy-and-Site-Disclaimer"
+    ],
+    "policy_sha256": {
+      "https://gts.co.jefferson.co.us/reports": "8432972d8129d8ed3f84111b30633666e870ab17d427f0c166022a7972494d4a",
+      "https://www.jeffco.us/2845/Privacy-and-Site-Disclaimer": "b1dc1f00ae5bcdf992204c937270259a853298f4a536db8af9f619a0e9e852d8"
+    },
+    "robots_redirects": {},
+    "access_basis": "Published reports only. Reviewed policies contain no automated-access prohibition. No search agreement accepted; not an express bulk license.",
+    "policy_sections": {
+      "https://www.jeffco.us/2845/Privacy-and-Site-Disclaimer": [
+        "Copyright All content",
+        "Links to external websites are indicated by the following external link icon and alt text indicating you are leaving the Jefferson County website."
+      ]
+    }
+  }
+]

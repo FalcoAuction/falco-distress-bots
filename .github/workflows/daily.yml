@@ -49,6 +49,8 @@ jobs:
       # Free Florida filings and published sales, always research-held on import.
       FALCO_FL_EXPANSION_ENABLED: ${{ vars.FALCO_FL_EXPANSION_ENABLED || '0' }}
       FALCO_FL_TAX_ENABLED: ${{ vars.FALCO_FL_TAX_ENABLED || '0' }}
+      # Colorado early filings use the same review gates; disabled until rollout.
+      FALCO_CO_PIPELINE_ENABLED: ${{ vars.FALCO_CO_PIPELINE_ENABLED || '0' }}
 
       # ===== CourtListener (free account token) =====
       # Bankruptcy search, Schedule D reader and debtor-attorney lookup. Without

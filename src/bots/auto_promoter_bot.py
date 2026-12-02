@@ -42,6 +42,7 @@ from typing import Any, Dict, List, Optional, Set
 
 from ._base import BotBase, _supabase
 from ._provenance import record_field
+from ._tn_scope import is_tennessee
 from ._address import is_natural_person
 from ._paid import paid_data_enabled
 from ._field_confidence import phone_trust
@@ -217,6 +218,8 @@ class AutoPromoterBot(BotBase):
             if not rows:
                 break
             for row in rows:
+                if not is_tennessee(row):
+                    continue
                 if attempted >= max_per_run:
                     break
                 if inventory_or_complaint_hold(row):

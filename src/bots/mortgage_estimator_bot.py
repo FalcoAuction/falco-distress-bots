@@ -53,6 +53,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from ._base import BotBase, _supabase
 from ._provenance import record_field
+from ._tn_scope import is_tennessee
 from ._slim_read import STAGING, in_play, paths, phone_metadata_now, unpack
 
 # The assessor records _extract_signals reads out of raw_payload.
@@ -298,7 +299,7 @@ class MortgageEstimatorBot(BotBase):
                 self.logger.info(f"{table}: {len(rows)} candidates")
 
                 for row in rows[:self.max_leads_per_run]:
-                    if not in_play(row):
+                    if not is_tennessee(row) or not in_play(row):
                         continue
                     sale_price, sale_date, avm, year_built = self._extract_signals(row)
                     # Allow AVM-only / AVM+age fallbacks — only bail when we
@@ -418,7 +419,7 @@ class MortgageEstimatorBot(BotBase):
         out = []
         PAGE_SIZE = 1000
         MAX_PAGES = 10
-        cols = ("id, mortgage_balance, property_value, " + paths("raw_payload", SIGNAL_KEYS, "rp_")
+        cols = ("id, mortgage_balance, property_value, property_address,state:raw_payload->>state,pipeline_lead_key, " + paths("raw_payload", SIGNAL_KEYS, "rp_")
                 + ", pm_estimate:phone_metadata->mortgage_estimate"
                 + (", staging_status" if table == STAGING else ""))
         for page in range(MAX_PAGES):
@@ -436,7 +437,7 @@ class MortgageEstimatorBot(BotBase):
                 for r in rows:
                     r["raw_payload"] = unpack(r, SIGNAL_KEYS, "rp_")
                     r["phone_metadata"] = {"mortgage_estimate": r.pop("pm_estimate", None)}
-                out.extend(rows)
+                out.extend(r for r in rows if is_tennessee(r))
                 if len(rows) < PAGE_SIZE or len(out) >= self.max_leads_per_run:
                     break
             except Exception as e:

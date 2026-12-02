@@ -36,6 +36,7 @@ from typing import Any, Dict, Iterator, List, Optional
 
 from ._base import BotBase, _supabase
 from ._value_guard import require_value_evidence, today_iso
+from ._tn_scope import is_tennessee
 from ._bk_match import district_counties, match_debtors, situs_address
 from ._comptroller import ParcelIndex, build_index, _record
 
@@ -236,6 +237,9 @@ class ComptrollerParcelsBot(BotBase):
 
         for row in _rows(client):
             stats["scanned"] += 1
+            if not is_tennessee(row):
+                stats["outside_tennessee"] += 1
+                continue
             if row.get("done") and not self.refresh:
                 stats["already_matched"] += 1
                 continue
@@ -339,9 +343,9 @@ class ComptrollerParcelsBot(BotBase):
                         written += bool(apply(client, "homeowner_requests_staging", rows[0], patch))
                     continue
                 cur = (client.table("homeowner_requests_staging")
-                       .select("raw_payload,property_value,property_address,county")
+                       .select("raw_payload,property_value,property_address,county,bot_source")
                        .eq("id", u["id"]).limit(1).execute().data) or []
-                if not cur:
+                if not cur or not is_tennessee(cur[0]):
                     continue
                 raw = cur[0].get("raw_payload") or {}
                 if not isinstance(raw, dict):

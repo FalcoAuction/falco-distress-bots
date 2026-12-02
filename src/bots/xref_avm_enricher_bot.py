@@ -30,6 +30,7 @@ from ._base import BotBase, _supabase
 from .hamilton_assessor_bot import tax_roll_parcel
 from ._field_confidence import deep_merge_dict
 from ._provenance import record_field
+from ._tn_scope import property_state
 from ._value_guard import (XREF_EXACT, XREF_KEY, XREF_SOURCE, copy_decision, norm_county, own_parcel_value,
                            row_parcels)
 from ._slim_read import full_rows, paths, unpack
@@ -37,14 +38,14 @@ from ._slim_read import full_rows, paths, unpack
 # Everything the parcel rule reads off a row (tax_roll_parcel and, in
 # _value_guard, _doc_parcels and value_evidence). The scan selects these
 # paths instead of the whole raw_payload and phone_metadata.
-RAW_KEYS = ("parcel", "alt_parcel", "parcel_id", "county", "cumulative_owed", "hamilton_roll_valuation",
+RAW_KEYS = ("state", "co_public_report", "fl_public_report", "parcel", "alt_parcel", "parcel_id", "county", "cumulative_owed", "hamilton_roll_valuation",
             "comptroller_parcel", "hamilton_assessor", "metro_parcel", "padctn", "rutherford_arcgis",
             "shelby_arcgis", "williamson_inigo", "trustee_detail", "preforeclosure_evidence", "code_case_parcel")
 # One field of a larger record: (record, field).
 RAW_FIELDS = (("extracted", "parcel"), ("nashville_codes", "Property_APN"), ("davidson_demolition_permit", "Parcel"))
 META_KEYS = ("metro_parcel_checked", "shelby_trustee_value_review", XREF_KEY)
 SCAN_COLUMNS = ("id, property_address, property_value, owner_name_records, county, property_value_source, "
-                "property_value_as_of, " + paths("raw_payload", RAW_KEYS, "rp_") + ", "
+                "property_value_as_of, pipeline_lead_key, " + paths("raw_payload", RAW_KEYS, "rp_") + ", "
                 + ", ".join(f"rf_{rec}:raw_payload->{rec}->{field}" for rec, field in RAW_FIELDS) + ", "
                 + paths("phone_metadata", META_KEYS, "pm_"))
 
@@ -115,6 +116,9 @@ def plan_fill(table: str, row: Dict[str, Any], rows: List[Tuple[str, Dict[str, A
     source, e.g. comptroller); otherwise a copy from another row that proves
     the same parcel, same county, same unit, with a basis and a date.
     """
+    state = property_state(row)
+    if state is None:
+        return {"refused": "conflicting_property_state"}
     meta = row.get("phone_metadata") if isinstance(row.get("phone_metadata"), dict) else {}
     own = own_parcel_value(row)
     if own:
@@ -130,6 +134,10 @@ def plan_fill(table: str, row: Dict[str, Any], rows: List[Tuple[str, Dict[str, A
     for form in sorted(row_parcels(row)):
         for n in by_parcel.get((county, form), ()):
             d_table, donor = rows[n]
+            # Counties and parcel formats repeat across states. Keep FL's
+            # supported proofs, but never borrow a TN value for Colorado.
+            if property_state(donor) != state:
+                continue
             if n in seen or donor.get("id") == row.get("id") or not donor.get("property_value"):
                 continue
             seen.add(n)
