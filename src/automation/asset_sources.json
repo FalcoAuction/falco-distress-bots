@@ -1,0 +1,44 @@
+{
+  "sources": [
+    {
+      "id": "hbg", "name": "HBG Yacht Sales", "status": "enabled", "reviewed_on": "2026-12-03",
+      "access_basis": "Public listing facts and business contacts; robots allows paths; home/footer reviewed, no separate website-use terms link found. No photos or descriptions republished.",
+      "home": "https://hbgyachts.com/", "indexes": ["https://hbgyachts.com/rai_yacht-sitemap.xml"],
+      "detail_pattern": "^/yacht-listing/[^/]+/?$", "max_details": 60,
+      "title_selector": "h2.banner-head", "price_selector": "h3.logo-clr", "content_selector": "article",
+      "asset_class": "yacht", "seller_type": "broker"
+    },
+    {
+      "id": "elite", "name": "Elite Boat Sales", "status": "enabled", "reviewed_on": "2026-12-03",
+      "access_basis": "Public listing facts and business contacts; robots allows paths; home/footer reviewed, no separate website-use terms link found. No photos or descriptions republished.",
+      "home": "https://eliteboatsales.net/", "indexes": ["https://eliteboatsales.net/houseboats/", "https://eliteboatsales.net/cruiser/"],
+      "detail_pattern": "^/boat/[^/]+/?$", "max_details": 45,
+      "title_selector": "h1", "price_selector": ".item-price", "content_selector": "main",
+      "asset_class": "houseboat", "seller_type": "broker"
+    },
+    {
+      "id": "tj", "name": "TJ Helicopters LLC", "status": "enabled", "reviewed_on": "2026-12-03",
+      "access_basis": "Public listing facts and business contacts; robots allows paths; home/footer reviewed, no separate website-use terms link found. No photos or descriptions republished.",
+      "home": "https://www.tjhelicopters.com/", "indexes": ["https://www.tjhelicopters.com/product-category/ships/"],
+      "detail_pattern": "^/product/[^/]+/?$", "max_details": 30,
+      "title_selector": "section.page-header h1, main h1", "price_selector": ".summary .price", "content_selector": ".summary",
+      "asset_class": "helicopter", "seller_type": "dealer"
+    },
+    {
+      "id": "stowers", "name": "Stowers Machinery Corporation", "status": "enabled", "reviewed_on": "2026-12-03",
+      "access_basis": "Public inventory facts and listing contact table; robots allows inventory. Website terms reviewed; no automated-factual-collection prohibition found. No photos or descriptions republished.",
+      "home": "https://www.stowerscat.com/", "indexes": ["https://www.stowerscat.com/used/used-cat-machines/"],
+      "detail_pattern": "^/used-equipment/[^/]+/[^/]+/?$", "category_pattern": "^/used-equipment/[^/]+/?$",
+      "max_index_pages": 20, "max_details": 60,
+      "title_selector": "h3", "price_selector": "table", "content_selector": "body",
+      "asset_class": "equipment", "seller_type": "dealer",
+      "terms_url": "https://www.stowerscat.com/terms-and-conditions/",
+      "terms_sha256": "61e98285ceaa24e18f31c78069e32875825f754b4747e054d41378a12426004e"
+    },
+    {
+      "id": "aerista", "name": "Aerista", "status": "permission_required", "reviewed_on": "2026-12-03",
+      "home": "https://aerista.com/", "reason": "Terms explicitly prohibit automated collection and competing database use without prior written consent.",
+      "terms_url": "https://aerista.com/terms-conditions/"
+    }
+  ]
+}
