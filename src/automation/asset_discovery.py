@@ -64,7 +64,10 @@ class PublicClient:
                 raise SourceUnavailable('External redirect/link refused')
             if check_robots and (self.robots is None or not self.robots.can_fetch(USER_AGENT, url)):
                 raise SourceUnavailable('robots.txt does not permit this path')
-            time.sleep(max(0, self.last_request + 0.75 - time.monotonic()))
+            delay = max(0.75, self.robots.crawl_delay(USER_AGENT) or 0) if self.robots else 0.75
+            time.sleep(max(0, self.last_request + delay - time.monotonic()))
+            if time.monotonic() >= self.deadline:
+                raise SourceUnavailable('Collection time budget reached; retry remaining listings')
             self.last_request = time.monotonic()
             with self.session.get(url, timeout=25, allow_redirects=False, stream=True) as response:
                 if response.is_redirect:
@@ -293,9 +296,16 @@ def collect(source, state_dir, observed_on, min_price):
     report = {'source': source['id'], 'observed_on': observed_on, 'status': 'ok', 'discovered': 0, 'read': 0, 'exported': 0, 'errors': [], 'held': {}}
     client = PublicClient(source)
     rows = []
+    adapter = None
+    if source.get('adapter') == 'owner':
+        try:
+            from . import owner_discovery as adapter
+        except ImportError:
+            import owner_discovery as adapter
     try:
         client.open(observed_on)
-        urls, stats = discover(client); report.update(stats); report['discovered'] = len(urls)
+        urls, stats = adapter.discover(client) if adapter else discover(client)
+        report.update(stats); report['discovered'] = len(urls)
         if not urls:
             raise SourceUnavailable('No listing links found; source may have changed')
         with closing(database(state_dir / 'history.sqlite3')) as db:
@@ -305,9 +315,12 @@ def collect(source, state_dir, observed_on, min_price):
             report['detail_limit_reached'] = len(urls) > source['max_details']
             for url in urls[:source['max_details']]:
                 try:
-                    parsed = parse_listing(source, url, client.request(url))
+                    html = client.request(url)
+                    parsed = adapter.parse_listing(source, url, html, client) if adapter else parse_listing(source, url, html)
                     row = observe(db, parsed, observed_on); report['read'] += 1
                     reason = parsed['status'] if parsed['status'] != 'listed' else 'below_value_floor' if row['price'] and float(row['price']) < min_price else None
+                    if not reason and adapter:
+                        reason = adapter.hold_reason(parsed)
                     if reason:
                         report['held'][reason] = report['held'].get(reason, 0) + 1
                     else:
@@ -316,6 +329,9 @@ def collect(source, state_dir, observed_on, min_price):
                     report['errors'].append({'url': url, 'reason': str(exc)[:180]})
             if report['errors']:
                 report['status'] = 'partial'
+            if adapter:
+                latest = dict(db.execute('SELECT url,last_seen FROM listing_state'))
+                report['remaining_for_today'] = sum(latest.get(canonical(url)) != observed_on for url in urls)
     except (SourceUnavailable, ValueError, requests.RequestException) as exc:
         report['status'] = 'unavailable'; report['errors'].append({'reason': str(exc)[:180]})
     finally:

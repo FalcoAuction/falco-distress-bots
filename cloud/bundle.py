@@ -11,6 +11,7 @@ def build(destination, importer):
     destination.mkdir(parents=True, exist_ok=True)
     sources = {name: root / 'cloud' / name for name in ('app.py','worker.py','requirements.txt','vercel.json')}
     sources.update({'asset_discovery.py': root / 'src/automation/asset_discovery.py',
+                    'owner_discovery.py': root / 'src/automation/owner_discovery.py',
                     'asset_sources.json': root / 'src/automation/asset_sources.json', 'muse_import.py': importer})
     for name, path in sources.items():
         shutil.copyfile(path, destination / name)

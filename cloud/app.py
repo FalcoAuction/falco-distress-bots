@@ -27,7 +27,7 @@ def health():
 
 @app.get('/api/jobs/<job>')
 def job(job):
-    if job not in ('muse', 'hbg', 'elite', 'tj', 'stowers'):
+    if job != 'muse' and job not in worker.collector_jobs():
         return jsonify(error='unknown_job'), 404
     if job == 'muse' and not os.environ.get('FALCO_GMAIL_APP_PASSWORD', '').strip():
         return jsonify(job=job, status='awaiting_authorization'), 200

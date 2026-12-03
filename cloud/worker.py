@@ -21,6 +21,10 @@ CSV_NAME = re.compile(r'falco-assets-\d{4}-\d{2}-\d{2}\.csv', re.I)
 MAX_ATTACHMENT = 4 * 1024 * 1024
 
 
+def collector_jobs():
+    return {s['id'] for s in json.loads(discovery.CONFIG.read_text())['sources'] if s['status'] == 'enabled'}
+
+
 class WorkerError(RuntimeError):
     """Only fixed, non-sensitive error codes cross the HTTP/log boundary."""
 
@@ -51,11 +55,12 @@ class Store:
         for row in rows:
             last = row['last_success']
             row['stale'] = not last or (now - datetime.fromisoformat(last)).total_seconds() > (86400 if row['job'] == 'muse' else 172800)
-        collectors = [r for r in rows if r['job'] != 'muse']
-        collectors_healthy = len(collectors) == 4 and all(not r['stale'] and r['status'] not in ('failed','partial') for r in collectors)
+        expected = collector_jobs()
+        collectors = [r for r in rows if r['job'] in expected]
+        collectors_healthy = {r['job'] for r in collectors} == expected and all(not r['stale'] and r['status'] not in ('failed','partial') for r in collectors)
         gmail_configured = bool(os.environ.get('FALCO_GMAIL_APP_PASSWORD', '').strip())
         return {'jobs': rows, 'collectors_healthy': collectors_healthy, 'gmail_configured': gmail_configured,
-                'healthy': gmail_configured and len(rows) == 5 and collectors_healthy and all(not r['stale'] and r['status'] not in ('failed','partial') for r in rows)}
+                'healthy': gmail_configured and any(r['job'] == 'muse' for r in rows) and collectors_healthy and all(not r['stale'] and r['status'] not in ('failed','partial') for r in rows)}
 
     def fail(self, job, token, code):
         self.request('POST', 'rpc/asset_worker_fail', json={'p_job': job, 'p_token': token, 'p_code': code})
@@ -82,13 +87,14 @@ def source_run(job, store, claim):
         report['errors'] = len(result['errors'])
         report['detail_limit_reached'] = result.get('detail_limit_reached', False)
         report['index_limit_reached'] = result.get('index_limit_reached', False)
+        report['remaining_for_today'] = result.get('remaining_for_today', 0)
         files = muse_import.prepare_files([Path(result['csv'])]) if result.get('csv') else []
         with closing(discovery.database(root / 'history.sqlite3')) as db:
             new_state = {'listings': list(db.execute('SELECT * FROM listing_state'))}
             snapshots = list(db.execute('SELECT * FROM listing_snapshots'))
         status = 'ok' if result['status'] == 'ok' else 'partial' if result['read'] else 'failed'
         report['status'] = status
-        if status == 'ok':
+        if status == 'ok' and not report['remaining_for_today']:
             new_state['completed_on'] = today
         imported = store.checkpoint(job, claim['token'], new_state, files, snapshots, report, status)
         report['import'] = imported

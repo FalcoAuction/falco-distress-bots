@@ -39,6 +39,74 @@
       "id": "aerista", "name": "Aerista", "status": "permission_required", "reviewed_on": "2026-12-03",
       "home": "https://aerista.com/", "reason": "Terms explicitly prohibit automated collection and competing database use without prior written consent.",
       "terms_url": "https://aerista.com/terms-conditions/"
+    },
+    {
+      "id": "tworld",
+      "name": "Transworld Tennessee business sales",
+      "home": "https://www.tworld.com/",
+      "indexes": ["https://www.tworld.com/sitemap/office-listings.xml"],
+      "detail_pattern": "^/locations/tennessee/[^/]+/listings/[^/]+/?$",
+      "max_details": 12,
+      "seller_type": "broker",
+      "adapter": "owner",
+      "status": "enabled",
+      "reviewed_on": "2026-12-03",
+      "asset_class": "business_equipment",
+      "access_basis": "Reviewed public HTML, robots and homepage/footer links. No separate website-use restriction found for these paths; only factual listing/contact fields retained, no photos or full descriptions. Recheck robots every run; stop on new terms or expired review."
+    },
+    {
+      "id": "loch",
+      "name": "Loch Company",
+      "home": "https://lochcompany.com/",
+      "indexes": ["https://lochcompany.com/properties/"],
+      "detail_pattern": "^/property-slug/[^/]+/?$",
+      "max_details": 60,
+      "seller_type": "broker",
+      "adapter": "owner",
+      "status": "enabled",
+      "reviewed_on": "2026-12-03",
+      "asset_class": "business_equipment",
+      "access_basis": "Reviewed public HTML, robots and homepage/footer links. No separate website-use restriction found for these paths; only factual listing/contact fields retained, no photos or full descriptions. Recheck robots every run; stop on new terms or expired review."
+    },
+    {
+      "id": "levys",
+      "name": "Levy's Clothier",
+      "home": "https://levysclothes.com/",
+      "contact_url": "https://levysclothes.com/pages/meet-the-team",
+      "max_details": 1,
+      "seller_type": "owner",
+      "adapter": "owner",
+      "status": "enabled",
+      "reviewed_on": "2026-12-03",
+      "asset_class": "business_equipment",
+      "access_basis": "Reviewed public HTML, robots and homepage/footer links. No separate website-use restriction found for these paths; only factual listing/contact fields retained, no photos or full descriptions. Recheck robots every run; stop on new terms or expired review."
+    },
+    {
+      "id": "wsr",
+      "name": "We Sell Restaurants",
+      "status": "permission_required",
+      "home": "https://www.wesellrestaurants.com/",
+      "reviewed_on": "2026-12-03",
+      "terms_url": "https://www.wesellrestaurants.com/terms-of-use",
+      "reason": "Terms restrict use to personal/noncommercial and prohibit unapproved automated access."
+    },
+    {
+      "id": "phillips",
+      "name": "Phillips Toy Mart",
+      "status": "permission_required",
+      "home": "https://www.phillipstoymart.com/",
+      "reviewed_on": "2026-12-03",
+      "terms_url": "https://www.phillipstoymart.com/terms-of-use",
+      "reason": "Terms prohibit automated collection and commercial solicitation use."
+    },
+    {
+      "id": "prime",
+      "name": "Prime 100 Business Brokers",
+      "status": "permission_required",
+      "home": "https://prime100businessbrokers.com/",
+      "reviewed_on": "2026-12-03",
+      "terms_url": "https://prime100businessbrokers.com/website-terms-conditions/",
+      "reason": "Website content copying and substantial commercial data reuse restricted; permission needed before automated import."
     }
   ]
 }

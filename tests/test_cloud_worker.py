@@ -49,6 +49,21 @@ def message(*attachments):
 
 
 class CloudTests(unittest.TestCase):
+    def test_owner_jobs_are_scheduled_and_blocked_sources_not_exposed(self):
+        scheduled = {r['path'].rsplit('/', 1)[-1] for r in json.loads((ROOT / 'cloud/vercel.json').read_text())['crons']}
+        self.assertEqual(scheduled, worker.collector_jobs() | {'muse'})
+        with patch.dict(os.environ, {'CRON_SECRET':'secret'}), patch.object(worker, 'run', return_value={'status':'ok'}) as run:
+            self.assertEqual(app.test_client().get('/api/jobs/loch', headers={'Authorization':'Bearer secret'}).status_code, 200)
+            run.assert_called_once_with('loch')
+            self.assertEqual(app.test_client().get('/api/jobs/wsr', headers={'Authorization':'Bearer secret'}).status_code, 404)
+
+    def test_capped_owner_run_remains_due_until_all_listings_observed(self):
+        result = {'source':'tworld','status':'ok','discovered':39,'read':12,'exported':0,'held':{},'errors':[], 'remaining_for_today':27}
+        store = FakeStore()
+        with patch.object(worker.discovery, 'collect', return_value=result):
+            worker.source_run('tworld', store, {'token':'t','state':{}})
+        self.assertNotIn('completed_on', store.state)
+
     def test_original_attachment_bytes_and_sender(self):
         data = b'\xef\xbb\xbfheader\r\n"quoted"\r\n'
         self.assertEqual(worker.attachments(message(('falco-assets-2026-12-03.csv', data)))[0][1], data)
