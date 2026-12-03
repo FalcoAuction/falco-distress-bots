@@ -1,0 +1,12 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "flask",
+  "functions": {"app.py": {"maxDuration": 300}},
+  "crons": [
+    {"path": "/api/jobs/muse", "schedule": "15 */2 * * *"},
+    {"path": "/api/jobs/hbg", "schedule": "0 14,18,22 * * *"},
+    {"path": "/api/jobs/elite", "schedule": "10 14,18,22 * * *"},
+    {"path": "/api/jobs/tj", "schedule": "20 14,18,22 * * *"},
+    {"path": "/api/jobs/stowers", "schedule": "30 14,18,22 * * *"}
+  ]
+}

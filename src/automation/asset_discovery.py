@@ -48,12 +48,15 @@ class PublicClient:
         self.last_request = 0.0
         self.robots = None
         self.cache = {}
+        self.deadline = time.monotonic() + source.get('run_budget_seconds', float('inf'))
 
     def allowed_host(self, url):
         p = urlsplit(url)
         return p.scheme == 'https' and (p.hostname or '').removeprefix('www.') == self.host and not p.username and not p.password and p.port in (None, 443)
 
     def request(self, url, check_robots=True):
+        if time.monotonic() >= self.deadline:
+            raise SourceUnavailable('Collection time budget reached; retry remaining listings')
         if url in self.cache:
             return self.cache[url]
         for _ in range(4):
