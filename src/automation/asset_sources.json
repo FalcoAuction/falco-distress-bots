@@ -1,0 +1,201 @@
+{
+  "sources": [
+    {
+      "id": "hbg", "name": "HBG Yacht Sales", "status": "enabled", "reviewed_on": "2026-12-03",
+      "access_basis": "Public listing facts and business contacts; robots allows paths; home/footer reviewed, no separate website-use terms link found. No photos or descriptions republished.",
+      "home": "https://hbgyachts.com/", "indexes": ["https://hbgyachts.com/rai_yacht-sitemap.xml"],
+      "detail_pattern": "^/yacht-listing/[^/]+/?$", "max_details": 60,
+      "title_selector": "h2.banner-head", "price_selector": "h3.logo-clr", "content_selector": "article",
+      "asset_class": "yacht", "seller_type": "broker"
+    },
+    {
+      "id": "elite", "name": "Elite Boat Sales", "status": "enabled", "reviewed_on": "2026-12-03",
+      "access_basis": "Public listing facts and business contacts; robots allows paths; home/footer reviewed, no separate website-use terms link found. No photos or descriptions republished.",
+      "home": "https://eliteboatsales.net/", "indexes": ["https://eliteboatsales.net/houseboats/", "https://eliteboatsales.net/cruiser/"],
+      "detail_pattern": "^/boat/[^/]+/?$", "max_details": 45,
+      "title_selector": "h1", "price_selector": ".item-price", "content_selector": "main",
+      "asset_class": "houseboat", "seller_type": "broker"
+    },
+    {
+      "id": "tj", "name": "TJ Helicopters LLC", "status": "enabled", "reviewed_on": "2026-12-03",
+      "access_basis": "Public listing facts and business contacts; robots allows paths; home/footer reviewed, no separate website-use terms link found. No photos or descriptions republished.",
+      "home": "https://www.tjhelicopters.com/", "indexes": ["https://www.tjhelicopters.com/product-category/ships/"],
+      "detail_pattern": "^/product/[^/]+/?$", "max_details": 30,
+      "title_selector": "section.page-header h1, main h1", "price_selector": ".summary .price", "content_selector": ".summary",
+      "asset_class": "helicopter", "seller_type": "dealer"
+    },
+    {
+      "id": "stowers", "name": "Stowers Machinery Corporation", "status": "enabled", "reviewed_on": "2026-12-03",
+      "access_basis": "Public inventory facts and listing contact table; robots allows inventory. Website terms reviewed; no automated-factual-collection prohibition found. No photos or descriptions republished.",
+      "home": "https://www.stowerscat.com/", "indexes": ["https://www.stowerscat.com/used/used-cat-machines/"],
+      "detail_pattern": "^/used-equipment/[^/]+/[^/]+/?$", "category_pattern": "^/used-equipment/[^/]+/?$",
+      "max_index_pages": 20, "max_details": 60,
+      "title_selector": "h3", "price_selector": "table", "content_selector": "body",
+      "asset_class": "equipment", "seller_type": "dealer",
+      "terms_url": "https://www.stowerscat.com/terms-and-conditions/",
+      "terms_sha256": "61e98285ceaa24e18f31c78069e32875825f754b4747e054d41378a12426004e"
+    },
+    {
+      "id": "aerista", "name": "Aerista", "status": "permission_required", "reviewed_on": "2026-12-03",
+      "home": "https://aerista.com/", "reason": "Terms explicitly prohibit automated collection and competing database use without prior written consent.",
+      "terms_url": "https://aerista.com/terms-conditions/"
+    },
+    {
+      "id": "tworld",
+      "name": "Transworld Tennessee business sales",
+      "home": "https://www.tworld.com/",
+      "indexes": ["https://www.tworld.com/sitemap/office-listings.xml"],
+      "detail_pattern": "^/locations/tennessee/[^/]+/listings/[^/]+/?$",
+      "max_details": 12,
+      "seller_type": "broker",
+      "adapter": "owner",
+      "status": "enabled",
+      "reviewed_on": "2026-12-03",
+      "asset_class": "business_equipment",
+      "access_basis": "Reviewed public HTML, robots and homepage/footer links. No separate website-use restriction found for these paths; only factual listing/contact fields retained, no photos or full descriptions. Recheck robots every run; stop on new terms or expired review."
+    },
+    {
+      "id": "loch",
+      "name": "Loch Company",
+      "home": "https://lochcompany.com/",
+      "indexes": ["https://lochcompany.com/properties/"],
+      "detail_pattern": "^/property-slug/[^/]+/?$",
+      "max_details": 60,
+      "seller_type": "broker",
+      "adapter": "owner",
+      "status": "enabled",
+      "reviewed_on": "2026-12-03",
+      "asset_class": "business_equipment",
+      "access_basis": "Reviewed public HTML, robots and homepage/footer links. No separate website-use restriction found for these paths; only factual listing/contact fields retained, no photos or full descriptions. Recheck robots every run; stop on new terms or expired review."
+    },
+    {
+      "id": "levys",
+      "name": "Levy's Clothier",
+      "home": "https://levysclothes.com/",
+      "contact_url": "https://levysclothes.com/pages/meet-the-team",
+      "max_details": 1,
+      "seller_type": "owner",
+      "adapter": "owner",
+      "status": "enabled",
+      "reviewed_on": "2026-12-03",
+      "asset_class": "business_equipment",
+      "access_basis": "Reviewed public HTML, robots and homepage/footer links. No separate website-use restriction found for these paths; only factual listing/contact fields retained, no photos or full descriptions. Recheck robots every run; stop on new terms or expired review."
+    },
+    {
+      "id": "wsr",
+      "name": "We Sell Restaurants",
+      "status": "permission_required",
+      "home": "https://www.wesellrestaurants.com/",
+      "reviewed_on": "2026-12-03",
+      "terms_url": "https://www.wesellrestaurants.com/terms-of-use",
+      "reason": "Terms restrict use to personal/noncommercial and prohibit unapproved automated access."
+    },
+    {
+      "id": "phillips",
+      "name": "Phillips Toy Mart",
+      "status": "permission_required",
+      "home": "https://www.phillipstoymart.com/",
+      "reviewed_on": "2026-12-03",
+      "terms_url": "https://www.phillipstoymart.com/terms-of-use",
+      "reason": "Terms prohibit automated collection and commercial solicitation use."
+    },
+    {
+      "id": "prime",
+      "name": "Prime 100 Business Brokers",
+      "status": "permission_required",
+      "home": "https://prime100businessbrokers.com/",
+      "reviewed_on": "2026-12-03",
+      "terms_url": "https://prime100businessbrokers.com/website-terms-conditions/",
+      "reason": "Website content copying and substantial commercial data reuse restricted; permission needed before automated import."
+    },
+    {
+      "status": "enabled",
+      "reviewed_on": "2026-12-04",
+      "access_basis": "Public factual closure signals and first-party business contact links. Robots and homepage/footer reviewed; no separate website-use terms found. Recheck robots and new terms on every run; stop on changed identity/contact or expired access review.",
+      "id": "closures",
+      "name": "Nashville business closure feed",
+      "home": "https://choosehowyoulose.com/",
+      "indexes": [
+        "https://choosehowyoulose.com/restaurants"
+      ],
+      "adapter": "closure",
+      "max_details": 12,
+      "seller_type": "owner",
+      "asset_class": "business_equipment",
+      "contact_profiles": [
+        {
+          "name": "51 North Taproom",
+          "home": "https://51northtaproom.com/",
+          "pages": [
+            "https://51northtaproom.com/",
+            "https://51northtaproom.com/about"
+          ],
+          "identity_pattern": "51 North Taproom",
+          "owner_name": "Will Shuff",
+          "owner_pattern": "Jamy Borda and Will Shuff",
+          "email": "will@51northtaproom.com",
+          "phone": "+16298002454",
+          "contact_scope": "named co-owner Will Shuff email; phone is the business switchboard, not a personal number",
+          "qualification": "Restaurant/bar equipment opportunity; asset ownership and availability unverified. Website also displays a New Year event promotion inconsistent with announced closure; confirm timing directly.",
+          "status": "enabled",
+          "reviewed_on": "2026-12-04",
+          "access_basis": "Public factual closure signals and first-party business contact links. Robots and homepage/footer reviewed; no separate website-use terms found. Recheck robots and new terms on every run; stop on changed identity/contact or expired access review."
+        },
+        {
+          "name": "312 Pizza Company",
+          "home": "https://312pizzaco.com/",
+          "pages": [
+            "https://312pizzaco.com/"
+          ],
+          "identity_pattern": "312 Pizza",
+          "email": "contact@312pizzaco.com",
+          "phone": "+16157307888",
+          "contact_scope": "general business inbox and business phone; no personally attributed owner email",
+          "qualification": "Germantown restaurant location closure; reports discuss continued catering/takeout. Do not infer the whole company is liquidating.",
+          "status": "enabled",
+          "reviewed_on": "2026-12-04",
+          "access_basis": "Public factual closure signals and first-party business contact links. Robots and homepage/footer reviewed; no separate website-use terms found. Recheck robots and new terms on every run; stop on changed identity/contact or expired access review."
+        },
+        {
+          "name": "Henrietta Red",
+          "home": "https://www.henriettared.com/",
+          "pages": [
+            "https://www.henriettared.com/",
+            "https://www.henriettared.com/ourteam"
+          ],
+          "identity_pattern": "Henrietta Red",
+          "email": "info@henriettared.com",
+          "phone": "+16154908042",
+          "contact_scope": "general business inbox and business phone; no personally attributed owner email",
+          "qualification": "Restaurant equipment opportunity when the lease ends; no confirmed equipment sale. Julia Sullivan is publicly identified as co-owner; the inbox is not attributed to her personally.",
+          "status": "enabled",
+          "reviewed_on": "2026-12-04",
+          "access_basis": "Public factual closure signals and first-party business contact links. Robots and homepage/footer reviewed; no separate website-use terms found. Recheck robots and new terms on every run; stop on changed identity/contact or expired access review."
+        },
+        {
+          "name": "Bearded Iris",
+          "home": "https://beardedirisbrewing.com/",
+          "pages": [
+            "https://beardedirisbrewing.com/"
+          ],
+          "identity_pattern": "Bearded Iris",
+          "phone": "+16159287988",
+          "contact_scope": "business phone only; no verified published email or personal owner phone",
+          "qualification": "Germantown taproom closure only; beer distribution continues. Do not infer production equipment or the entire business is for sale.",
+          "status": "enabled",
+          "reviewed_on": "2026-12-04",
+          "access_basis": "Public factual closure signals and first-party business contact links. Robots and homepage/footer reviewed; no separate website-use terms found. Recheck robots and new terms on every run; stop on changed identity/contact or expired access review."
+        }
+      ]
+    },
+    {
+      "id": "hays",
+      "name": "Herb Hays Furniture",
+      "home": "https://www.haysfurniture.com/",
+      "status": "permission_required",
+      "reviewed_on": "2026-12-04",
+      "terms_url": "https://www.haysfurniture.com/terms-of-use",
+      "reason": "Published License and Site Use prohibits commercial content collection and data mining/robots without written consent."
+    }
+  ]
+}

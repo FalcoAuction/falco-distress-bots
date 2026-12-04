@@ -32,3 +32,4 @@ data/comptroller/
 data/davidson_tax_sale/
 # Florida DOR parcel roll cache (rebuilt from the free DOR portal)
 data/fl_dor/
+data/asset_discovery/
