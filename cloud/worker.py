@@ -21,6 +21,7 @@ import liquidation_discovery as liquidation
 MAILBOX = 'patarmour2003@gmail.com'
 CSV_NAME = re.compile(r'falco-assets-\d{4}-\d{2}-\d{2}\.csv', re.I)
 MAX_ATTACHMENT = 4 * 1024 * 1024
+LIQUIDATION_REVISION = 2
 
 
 def collector_jobs():
@@ -119,7 +120,7 @@ def source_run(job, store, claim):
 
 def liquidation_run(store, claim):
     today = datetime.now(timezone.utc).date().isoformat()
-    if claim['state'].get('completed_on') == today:
+    if claim['state'].get('completed_on') == today and claim['state'].get('revision') == LIQUIDATION_REVISION:
         report = dict(claim['state'].get('last_report', {}), job='liquidations', status='ok', already_completed=True)
         store.checkpoint('liquidations', claim['token'], claim['state'], report=report, status='ok')
         return report
@@ -135,6 +136,7 @@ def liquidation_run(store, claim):
             files = muse_import.prepare_files([path])
         if report['status'] == 'ok':
             state['completed_on'] = today
+            state['revision'] = LIQUIDATION_REVISION
         state['last_report'] = dict(report)
         # Candidate evidence and the protected import commit together. A lost response
         # replays the same file safely; no separate contact-writing code exists here.

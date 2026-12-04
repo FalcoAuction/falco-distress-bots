@@ -49,6 +49,14 @@ def message(*attachments):
 
 
 class CloudTests(unittest.TestCase):
+    def test_new_liquidation_revision_runs_even_after_today_completed(self):
+        store = FakeStore(); store.warn_rows = lambda: []
+        today = worker.datetime.now(worker.timezone.utc).date().isoformat()
+        with patch.object(worker.liquidation, 'collect', return_value=({}, [], {'status': 'ok'})) as collect:
+            worker.liquidation_run(store, {'token': 't', 'state': {'completed_on': today, 'revision': worker.LIQUIDATION_REVISION - 1}})
+        collect.assert_called_once()
+        self.assertEqual(store.state['revision'], worker.LIQUIDATION_REVISION)
+
     def test_liquidation_evidence_and_import_checkpoint_together_and_replay(self):
         store = FakeStore(); store.warn_rows = lambda: []
         row = dict.fromkeys(worker.discovery.HEADERS, '')
