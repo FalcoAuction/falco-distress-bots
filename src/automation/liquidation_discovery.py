@@ -1,7 +1,7 @@
 """Closure candidate queue and bounded, first-party decision-maker discovery.
 
-Only reviewed company domains are fetched. Unknown companies remain in the queue;
-there is no guessed email, directory enrichment, or automatic outreach.
+New closure companies qualify through public article-linked identity and owner
+evidence. Failed checks retry automatically; no guessed contacts or outreach.
 """
 import hashlib
 import json
@@ -277,11 +277,37 @@ def csv_row(candidate, profile, contact, today):
     return row
 
 
+def automatic_report(candidate, sources, today, deadline, client_factory=shared.PublicClient):
+    """Older closure feeds use the same verifier; WARN authority gates stay intact."""
+    url = candidate['reference']
+    host = urlsplit(url).hostname
+    source = next((s for s in sources if urlsplit(s['home']).hostname == host), None)
+    if source:
+        client = client_factory(source)
+    else:
+        source = {'id': candidate['feed'], 'home': 'https://' + (host or '') + '/',
+                  'body_selector': '.entry-content,article,main', 'status': 'enabled', 'reviewed_on': today,
+                  'access_basis': 'Automated public-host, robots and no-new-terms access check.'}
+        client = exits.AutomaticClient(source)
+    client.deadline = min(deadline, time.monotonic()+35)
+    try:
+        client.open(today)
+        result = exits.automatic_row(source, {'url': url, 'first_seen': candidate['first_seen']},
+                                     client.request(url), today, client.deadline)
+        if exits.normalized(result['seller_company']) != exits.normalized(candidate['name']):
+            raise ValueError('closure_report_business_mismatch')
+        if exits.normalized(result['location_city']) not in exits.normalized(candidate['area']):
+            raise ValueError('closure_report_location_mismatch')
+        return result
+    finally:
+        client.session.close()
+
+
 def collect(state, warn_rows, today, source_config, registry=None, client_factory=shared.PublicClient, budget=240):
     registry = registry or json.loads(CONFIG.read_text())
     deadline = time.monotonic() + budget
     exit_state, exit_rows, exit_report = exits.collect(registry.get('business_exits', {}), state.get('business_exits', {}),
-                                                     today, min(deadline, time.monotonic()+100), client_factory)
+                                                     today, min(deadline, time.monotonic()+120), client_factory)
     queue = dict(state.get('candidates', {})); report = {'source': 'liquidations', 'errors': 0, 'exported': 0}
     fresh = warn_candidates(warn_rows, date.fromisoformat(today))
     report['warn_records'] = len(warn_rows)
@@ -305,6 +331,8 @@ def collect(state, warn_rows, today, source_config, registry=None, client_factor
             previous['status'] = 'not_in_current_feed'
     rows = list(exit_rows); held = Counter(); remaining = exit_report['remaining_for_today']
     report['business_exits'] = exit_report; report['errors'] += exit_report['errors']
+    report['automatic_legacy_attempted'] = 0
+    report['automatic_legacy_qualified'] = 0
     # Resume least recently attempted candidates first, so timeouts cannot starve a company.
     fresh.sort(key=lambda c: (queue.get(c['key'], {}).get('attempted_on', ''), c['key']))
     for candidate in fresh:
@@ -316,7 +344,24 @@ def collect(state, warn_rows, today, source_config, registry=None, client_factor
         if not reason:
             reason = blocked.get(closures.name_key(candidate['name']), '')
         if not reason and not profile:
-            reason = 'company_domain_needs_review'
+            if old.get('attempted_on') == today:
+                candidate.update(status=old.get('status', 'automatic_retry'),
+                                 hold_detail=old.get('hold_detail', ''))
+            elif report['automatic_legacy_attempted'] >= 4 or time.monotonic() >= deadline-45:
+                candidate['status'] = 'automatic_pending'; remaining += 1
+            else:
+                candidate['attempted_on'] = today; report['automatic_legacy_attempted'] += 1
+                try:
+                    record = automatic_report(candidate, registry.get('business_exits', {}).get('sources', []),
+                                              today, deadline, client_factory)
+                    rows.append(record); report['automatic_legacy_qualified'] += 1
+                    candidate.update(status='verified_contact_ready', automatic=True)
+                except (shared.SourceUnavailable, ValueError, shared.requests.RequestException) as exc:
+                    candidate.update(status='automatic_retry', hold_detail=str(exc)[:180])
+            if candidate['status'] != 'verified_contact_ready':
+                held[candidate['status']] += 1
+            queue[candidate['key']] = candidate
+            continue
         if not reason and candidate['feed'] not in profile['feeds']:
             reason = 'company_event_identity_review'
         if not reason and candidate['feed'] == 'tn_warn' and not re.search(profile.get('worksite_pattern', r'(?!)'), candidate['area'], re.I):
