@@ -13,7 +13,7 @@ from unittest.mock import patch, MagicMock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cloud'))
 sys.path.insert(0, str(ROOT / 'src/automation'))
-spec = importlib.util.spec_from_file_location('muse_import', os.environ.get('MUSE_IMPORTER', 'C:/code/falco-site-muse-import/scripts/import-muse.py'))
+spec = importlib.util.spec_from_file_location('muse_import', os.environ.get('MUSE_IMPORTER', str(ROOT.parent / 'falco-site-muse-import/scripts/import-muse.py')))
 parser = importlib.util.module_from_spec(spec); spec.loader.exec_module(parser)
 sys.modules['muse_import'] = parser
 import worker

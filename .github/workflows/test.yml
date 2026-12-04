@@ -34,13 +34,25 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Checkout reviewed CRM importer
+        uses: actions/checkout@v4
+        with:
+          repository: FalcoAuction/falco-site
+          ref: 66d6e7a7f9941f354271ae7a15c4f18b09dbe379
+          path: .ci/falco-site
+          sparse-checkout: scripts/import-muse.py
+          sparse-checkout-cone-mode: false
+
       - name: Install deps
         run: |
           python -m pip install --upgrade 'pip>=26.2.0'
           python -m pip install -r requirements.txt
+          python -m pip install 'Flask==3.1.2'
 
       - name: Run tests
         # No Supabase creds on purpose: the tests fake the client.
+        env:
+          MUSE_IMPORTER: ${{ github.workspace }}/.ci/falco-site/scripts/import-muse.py
         run: python -m unittest discover -s tests -v
 
       - name: Verify live Shelby parcel lookups
