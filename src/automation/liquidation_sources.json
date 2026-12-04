@@ -219,7 +219,10 @@
         "body_selector": ".entry-content",
         "status": "enabled",
         "reviewed_on": "2026-12-04",
-        "access_basis": "Public factual exit announcements and business contact evidence. Robots and homepage/footer reviewed on 2026-12-04; no separate restrictive website-use terms found. Recheck robots/new terms each run; review expires in 30 days."
+        "access_basis": "Public factual exit announcements and business contact evidence. Robots and homepage/footer reviewed on 2026-12-04; no separate restrictive website-use terms found. Recheck robots/new terms each run; review expires in 30 days.",
+        "discovery_urls": [
+          "https://www.stlmag.com/dining/vitales-deli-glendale-closing/"
+        ]
       },
       {
         "id": "louisville_exits",
@@ -268,34 +271,6 @@
       }
     ],
     "cases": [
-      {
-        "source": "stl_exits",
-        "name": "Vitale's Deli",
-        "city": "Glendale",
-        "state": "MO",
-        "event_date": "2026-12-19",
-        "exit_type": "owner retirement",
-        "reference": "https://www.stlmag.com/dining/vitales-deli-glendale-closing/",
-        "identity_pattern": "Vitale",
-        "signal_pattern": "retir",
-        "date_pattern": "December 19|Dec\\.? 19",
-        "asset_pattern": "deli|restaurant",
-        "owner_name": "Mike Vitale",
-        "owner_url": "https://www.vitalesdeli.com/",
-        "owner_pattern": "Vitale",
-        "equipment_basis": "Operating deli documented; refrigeration and prep equipment inferred, no itemized sale inventory",
-        "qualification": "Property and FF&E are broker marketed together; standalone equipment availability and representation require confirmation.",
-        "contact": {
-          "home": "https://www.vitalesdeli.com/",
-          "asset_url": "https://www.vitalesdeli.com/",
-          "identity_pattern": "Vitale",
-          "location_pattern": "Glendale|Sappington",
-          "status": "enabled",
-          "reviewed_on": "2026-12-04",
-          "access_basis": "Public factual exit announcements and business contact evidence. Robots and homepage/footer reviewed on 2026-12-04; no separate restrictive website-use terms found. Recheck robots/new terms each run; review expires in 30 days."
-        },
-        "reported_owner_pattern": "Mike Vitale"
-      },
       {
         "source": "louisville_exits",
         "name": "Vincenzo's Italian Restaurant",

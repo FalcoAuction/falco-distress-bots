@@ -1,6 +1,6 @@
 import time
 import unittest
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from src.automation import business_exit_discovery as exits
 
@@ -15,6 +15,120 @@ CASE = {'source': 'news', 'name': 'Example Shop', 'city': 'Akron', 'state': 'OH'
         'asset_url': 'https://shop.example/', 'identity_pattern': 'Example Shop', 'location_pattern': 'Akron'}}
 ARTICLE = '<article>Example Shop equipment. Jane Smith, owner, retiring December 24.</article>'
 HOME = '<body>Example Shop Akron. Jane Smith, owner. 330-555-0101 info@shop.example</body>'
+AUTO_ARTICLE = '''<html><head><meta property="article:published_time" content="2026-12-03T10:00:00Z"></head>
+<h1>Example Repair Shop Closing December 24</h1><article>
+<p><a href="https://shop.example/">Example Repair Shop</a> at 123 Main Street in Akron is closing December 24.
+Owner Jane Smith said the repair shop equipment will be sold.</p></article></html>'''
+AUTO_HOME = '''<html><head><title>Example Repair Shop</title>
+<script type="application/ld+json">{"@type":"LocalBusiness","name":"Example Repair Shop",
+"address":{"streetAddress":"123 Main Street","addressLocality":"Akron","addressRegion":"OH"}}</script></head>
+<body><h1>Example Repair Shop</h1><p>Akron. Owner Jane Smith welcomes you. 330-555-0101 info@shop.example</p></body></html>'''
+
+
+class AutomaticQualificationTests(unittest.TestCase):
+    def qualify(self, article=AUTO_ARTICLE, home=AUTO_HOME):
+        factory = MagicMock(); factory.return_value.request.return_value = home
+        return exits.automatic_row(SOURCE, {'url':'https://news.example/new'}, article,
+                                   '2026-12-04', time.monotonic()+100, factory)
+
+    def test_never_registered_business_qualifies_from_published_evidence(self):
+        row = self.qualify()
+        self.assertEqual(row['seller_company'], 'Example Repair Shop')
+        self.assertEqual(row['seller_name'], 'Jane Smith')
+        self.assertEqual(row['seller_phone'], '+13305550101')
+        self.assertEqual(row['seller_email'], 'info@shop.example')
+        self.assertEqual(row['location_state'], 'OH')
+        self.assertIn('2026-12-24', row['signals'])
+        self.assertIn('not a personal direct line', row['contact_source'])
+
+    def test_wrong_location_owner_business_or_phone_does_not_qualify(self):
+        for home in (AUTO_HOME.replace('123 Main Street','789 Main Street'),
+                     AUTO_HOME.replace('Akron','Columbus'), AUTO_HOME.replace('Example Repair Shop','Another Shop'),
+                     AUTO_HOME.replace('Owner Jane Smith','Owner John Smith'),
+                     AUTO_HOME.replace('Owner Jane Smith','Former owner Jane Smith'),
+                     AUTO_HOME.replace('330-555-0101','330-555-0101 330-555-0102')):
+            with self.assertRaises(ValueError):
+                self.qualify(home=home)
+        with self.assertRaisesRegex(ValueError, 'conflicting'):
+            self.qualify(article=AUTO_ARTICLE.replace('equipment','330-555-0102 equipment'))
+
+    def test_unrelated_footer_contacts_and_unseen_domain_are_not_guessed(self):
+        for article in (AUTO_ARTICLE.replace('Owner Jane Smith','Reporter Jane Smith'),
+                        AUTO_ARTICLE.replace('https://shop.example/','https://facebook.com/shop'),
+                        AUTO_ARTICLE.replace('href="https://shop.example/"',''),
+                        AUTO_ARTICLE.replace('Owner Jane Smith','Owner Jane Smith and owner John Smith')):
+            with self.assertRaises(ValueError):
+                self.qualify(article=article)
+
+    def test_disposition_staleness_ambiguous_dates_and_missing_equipment_are_rejected(self):
+        for text in ('will remain open', 'auctioneer assigned', 'temporarily closed', 'relocating', 'new owner', 'reopening',
+                     'following the death of its owner', 'the owner Jane Smith passed away'):
+            with self.assertRaises(ValueError):
+                self.qualify(article=AUTO_ARTICLE.replace('</p>',text+'</p>'))
+        for article in (AUTO_ARTICLE.replace('2026-12-03','2026-01-03'),
+                        AUTO_ARTICLE.replace('2026-12-03','2026-12-06'),
+                        AUTO_ARTICLE.replace('closing December 24','closing December 24 or December 31'),
+                        AUTO_ARTICLE.replace('closing December 24','closing someday')):
+            with self.assertRaises(ValueError):
+                self.qualify(article=article)
+
+    def test_multiple_emails_allow_verified_phone_but_never_guess_email(self):
+        row = self.qualify(home=AUTO_HOME.replace('info@shop.example','info@shop.example jane@shop.example'))
+        self.assertEqual(row['seller_email'], '')
+        self.assertEqual(row['seller_phone'], '+13305550101')
+
+    def test_related_article_dates_do_not_override_main_publication(self):
+        row = self.qualify(article=AUTO_ARTICLE.replace('</html>','<aside><time datetime="2025-01-01"></time></aside></html>'))
+        self.assertEqual(row['seller_name'], 'Jane Smith')
+
+    def test_generic_headline_can_use_unique_linked_business_in_exit_lead(self):
+        article = AUTO_ARTICLE.replace('<h1>Example Repair Shop Closing December 24</h1>', '<h1>Local Shop Closing December 24</h1>')
+        self.assertEqual(self.qualify(article=article)['seller_company'], 'Example Repair Shop')
+
+    def test_schema_name_objects_do_not_crash_collector(self):
+        home = AUTO_HOME.replace('<body>', '<script type="application/ld+json">{"@type":"Organization","name":{"bad":"shape"},"address":{}}</script><body>')
+        self.assertEqual(self.qualify(home=home)['seller_name'], 'Jane Smith')
+
+    def test_cross_year_exit_uses_publication_window(self):
+        row = self.qualify(article=AUTO_ARTICLE.replace('December 24','January 24'))
+        self.assertIn('2027-01-24', row['signals'])
+
+    def test_missing_company_permission_is_retried_not_bypassed(self):
+        factory = MagicMock(); factory.return_value.open.side_effect = exits.shared.SourceUnavailable('New terms link requires review')
+        with self.assertRaises(exits.shared.SourceUnavailable):
+            exits.automatic_row(SOURCE, {'url':'https://news.example/new'}, AUTO_ARTICLE,
+                                '2026-12-04', time.monotonic()+100, factory)
+        factory.return_value.request.assert_not_called()
+        factory.return_value.session.close.assert_called_once()
+
+    def test_private_literal_and_external_redirect_targets_are_refused(self):
+        client = exits.AutomaticClient({'home':'https://shop.example/'})
+        try:
+            for ip in ('127.0.0.1','10.0.0.1','169.254.169.254','::1'):
+                with patch.object(exits.socket, 'getaddrinfo', return_value=[(2,1,6,'',(ip,443))]):
+                    self.assertFalse(client.allowed_host('https://shop.example/'))
+            with patch.object(exits.socket, 'getaddrinfo', return_value=[(2,1,6,'',('8.8.8.8',443))]):
+                self.assertTrue(client.allowed_host('https://shop.example/'))
+                for url in ('http://shop.example/','https://shop.example:1234/','https://other.example/', 'https://user:pass@shop.example/'):
+                    self.assertFalse(client.allowed_host(url))
+        finally:
+            client.session.close()
+
+    def test_live_queue_admits_unregistered_business_and_retries_without_operator(self):
+        source = dict(SOURCE, feed='https://news.example/feed')
+        feed = '<rss><channel><item><title>Repair shop closing</title><link>https://news.example/new</link><pubDate>Thu, 03 Dec 2026 10:00:00 GMT</pubDate></item></channel></rss>'
+        def factory(profile):
+            c = MagicMock(); c.request.side_effect = lambda url: feed if url.endswith('/feed') else AUTO_ARTICLE if url.endswith('/new') else '<html></html>'
+            return c
+        company = MagicMock(); company.return_value.request.return_value = AUTO_HOME.replace('Owner Jane Smith','Jane Smith')
+        state, rows, report = exits.source_run(source, [], {}, '2026-12-04', time.monotonic()+100, factory, company)
+        self.assertEqual(rows, []); self.assertEqual(report['automatic_attempted'], 1)
+        company.return_value.request.return_value = AUTO_HOME
+        state, rows, report = exits.source_run(source, [], state, '2026-12-05', time.monotonic()+100, factory, company)
+        self.assertEqual(len(rows), 1); self.assertEqual(report['automatic_qualified'], 1)
+        self.assertEqual(rows[0]['first_seen_date'], '2026-12-04')
+        _, rows, report = exits.source_run(source, [], state, '2026-12-05', time.monotonic()+100, factory, company)
+        self.assertEqual(rows, []); self.assertEqual(report['automatic_attempted'], 0)
 
 
 class BusinessExitTests(unittest.TestCase):

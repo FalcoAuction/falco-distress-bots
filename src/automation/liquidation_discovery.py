@@ -281,7 +281,7 @@ def collect(state, warn_rows, today, source_config, registry=None, client_factor
     registry = registry or json.loads(CONFIG.read_text())
     deadline = time.monotonic() + budget
     exit_state, exit_rows, exit_report = exits.collect(registry.get('business_exits', {}), state.get('business_exits', {}),
-                                                     today, min(deadline, time.monotonic()+100), client_factory)
+                                                     today, min(deadline, time.monotonic()+120), client_factory)
     queue = dict(state.get('candidates', {})); report = {'source': 'liquidations', 'errors': 0, 'exported': 0}
     fresh = warn_candidates(warn_rows, date.fromisoformat(today))
     report['warn_records'] = len(warn_rows)
