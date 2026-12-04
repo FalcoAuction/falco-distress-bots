@@ -49,6 +49,31 @@ def message(*attachments):
 
 
 class CloudTests(unittest.TestCase):
+    def test_liquidation_evidence_and_import_checkpoint_together_and_replay(self):
+        store = FakeStore(); store.warn_rows = lambda: []
+        row = dict.fromkeys(worker.discovery.HEADERS, '')
+        row.update(date_seen='2026-12-04', asset_class='business_equipment', post_url='https://example.com/',
+                   seller_company='Example', seller_name='Jane Smith', seller_email='jane@example.com')
+        state = {'candidates': {'one': {'status': 'verified_contact_ready'}}}
+        with patch.object(worker.liquidation, 'collect', return_value=(state, [row], {'status': 'ok', 'exported': 1})) as collect:
+            worker.liquidation_run(store, {'token': 't', 'state': {}})
+            self.assertEqual(len(store.calls[0]), 1)
+            self.assertEqual(store.state['candidates'], state['candidates'])
+            replay = worker.liquidation_run(store, {'token': 't2', 'state': copy.deepcopy(store.state)})
+            self.assertTrue(replay['already_completed']); self.assertEqual(replay['exported'], 1)
+            collect.assert_called_once(); self.assertEqual(store.calls[1], [])
+
+    def test_partial_liquidation_queue_remains_due_and_failed_commit_has_no_receipt(self):
+        store = FakeStore(); store.warn_rows = lambda: []
+        with patch.object(worker.liquidation, 'collect', return_value=({'candidates': {'one': {}}}, [], {'status': 'partial'})):
+            worker.liquidation_run(store, {'token': 't', 'state': {}})
+        self.assertNotIn('completed_on', store.state)
+        failed = FakeStore(); failed.warn_rows = lambda: []; failed.fail_after = 0
+        with patch.object(worker.liquidation, 'collect', return_value=({'candidates': {'one': {}}}, [], {'status': 'ok'})):
+            with self.assertRaises(worker.WorkerError):
+                worker.liquidation_run(failed, {'token': 't', 'state': {}})
+        self.assertEqual(failed.state, {})
+
     def test_owner_jobs_are_scheduled_and_blocked_sources_not_exposed(self):
         scheduled = {r['path'].rsplit('/', 1)[-1] for r in json.loads((ROOT / 'cloud/vercel.json').read_text())['crons']}
         self.assertEqual(scheduled, worker.collector_jobs() | {'muse'})
