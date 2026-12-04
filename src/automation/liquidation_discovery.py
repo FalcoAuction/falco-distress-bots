@@ -343,7 +343,7 @@ def collect(state, warn_rows, today, source_config, registry=None, client_factor
         reason = candidate.get('gate')
         if not reason:
             reason = blocked.get(closures.name_key(candidate['name']), '')
-        if not reason and not profile and candidate['feed'] != 'tn_warn':
+        if not reason and not profile:
             if old.get('attempted_on') == today:
                 candidate.update(status=old.get('status', 'automatic_retry'),
                                  hold_detail=old.get('hold_detail', ''))
@@ -362,8 +362,6 @@ def collect(state, warn_rows, today, source_config, registry=None, client_factor
                 held[candidate['status']] += 1
             queue[candidate['key']] = candidate
             continue
-        if not reason and not profile:
-            reason = 'company_domain_needs_review'
         if not reason and candidate['feed'] not in profile['feeds']:
             reason = 'company_event_identity_review'
         if not reason and candidate['feed'] == 'tn_warn' and not re.search(profile.get('worksite_pattern', r'(?!)'), candidate['area'], re.I):

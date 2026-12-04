@@ -131,6 +131,14 @@ class LiquidationTests(unittest.TestCase):
         with patch.object(liq, 'closure_candidates', return_value=(records, 1)), patch.object(liq, 'automatic_report') as automatic:
             _, rows, _ = liq.collect({}, [], '2026-12-04', {}, {'companies': []})
             automatic.assert_not_called(); self.assertEqual(rows, [])
+
+    def test_warn_that_passed_authority_gate_uses_automatic_owner_verification(self):
+        records = [dict(CANDIDATE, feed='tn_warn', gate='')]
+        with patch.object(liq, 'closure_candidates', return_value=(records, 1)), \
+                patch.object(liq, 'automatic_report', return_value={'seller_name':'Jane Smith'}) as automatic:
+            _, rows, report = liq.collect({}, [], '2026-12-04', {}, {'companies': []})
+            automatic.assert_called_once(); self.assertEqual(len(rows), 1)
+            self.assertEqual(report['automatic_legacy_qualified'], 1)
         with patch.object(liq, 'closure_candidates', return_value=([CANDIDATE.copy()], 1)), patch.object(liq, 'automatic_report') as automatic:
             _, rows, _ = liq.collect({}, [], '2026-12-04', {}, {'companies': [], 'blocked_companies':[{'name':CANDIDATE['name'],'reason':'permission_required'}]})
             automatic.assert_not_called(); self.assertEqual(rows, [])
