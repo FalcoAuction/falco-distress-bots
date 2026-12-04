@@ -209,5 +209,204 @@
       "reviewed_on": "2026-12-04",
       "access_basis": "Public factual closure reporting; reviewed homepage, article and robots allowing public paths. No separate website-use restriction found. Retain identity, date and evidence hash, not full articles."
     }
-  ]
+  ],
+  "business_exits": {
+    "sources": [
+      {
+        "id": "stl_exits",
+        "home": "https://www.stlmag.com/",
+        "feed": "https://www.stlmag.com/feed/",
+        "body_selector": ".entry-content",
+        "status": "enabled",
+        "reviewed_on": "2026-12-04",
+        "access_basis": "Public factual exit announcements and business contact evidence. Robots and homepage/footer reviewed on 2026-12-04; no separate restrictive website-use terms found. Recheck robots/new terms each run; review expires in 30 days."
+      },
+      {
+        "id": "louisville_exits",
+        "home": "https://capitaldigest.com/",
+        "feed": "https://capitaldigest.com/feed/",
+        "body_selector": ".ct-inner-content",
+        "status": "enabled",
+        "reviewed_on": "2026-12-04",
+        "access_basis": "Public factual exit announcements and business contact evidence. Robots and homepage/footer reviewed on 2026-12-04; no separate restrictive website-use terms found. Recheck robots/new terms each run; review expires in 30 days."
+      },
+      {
+        "id": "nky_exits",
+        "home": "https://linknky.com/",
+        "feed": "https://linknky.com/business/feed/",
+        "body_selector": ".entry-content",
+        "status": "enabled",
+        "reviewed_on": "2026-12-04",
+        "access_basis": "Public factual exit announcements and business contact evidence. Robots and homepage/footer reviewed on 2026-12-04; no separate restrictive website-use terms found. Recheck robots/new terms each run; review expires in 30 days."
+      },
+      {
+        "id": "delaware_exits",
+        "home": "https://kiss1017.online/",
+        "feed": "https://kiss1017.online/feed/",
+        "body_selector": ".qt-the-content",
+        "status": "enabled",
+        "reviewed_on": "2026-12-04",
+        "access_basis": "Public factual exit announcements and business contact evidence. Robots and homepage/footer reviewed on 2026-12-04; no separate restrictive website-use terms found. Recheck robots/new terms each run; review expires in 30 days."
+      },
+      {
+        "id": "regional_exits",
+        "home": "https://whatnow.com/",
+        "feed": "https://whatnow.com/feed/",
+        "body_selector": ".entry-content",
+        "status": "enabled",
+        "reviewed_on": "2026-12-04",
+        "access_basis": "Public factual exit announcements and business contact evidence. Robots and homepage/footer reviewed on 2026-12-04; no separate restrictive website-use terms found. Recheck robots/new terms each run; review expires in 30 days."
+      },
+      {
+        "id": "public_exit_notice",
+        "home": "https://www.govinfo.gov/content/pkg/CREC-2026-08-10/html/CREC-2026-08-10-pt1-PgE779-2.htm",
+        "feed": null,
+        "body_selector": "pre",
+        "status": "enabled",
+        "reviewed_on": "2026-12-04",
+        "access_basis": "Public factual exit announcements and business contact evidence. Robots and homepage/footer reviewed on 2026-12-04; no separate restrictive website-use terms found. Recheck robots/new terms each run; review expires in 30 days."
+      }
+    ],
+    "cases": [
+      {
+        "source": "stl_exits",
+        "name": "Vitale's Deli",
+        "city": "Glendale",
+        "state": "MO",
+        "event_date": "2026-12-19",
+        "exit_type": "owner retirement",
+        "reference": "https://www.stlmag.com/dining/vitales-deli-glendale-closing/",
+        "identity_pattern": "Vitale",
+        "signal_pattern": "retir",
+        "date_pattern": "December 19|Dec\\.? 19",
+        "asset_pattern": "deli|restaurant",
+        "owner_name": "Mike Vitale",
+        "owner_url": "https://www.vitalesdeli.com/",
+        "owner_pattern": "Vitale",
+        "equipment_basis": "Operating deli documented; refrigeration and prep equipment inferred, no itemized sale inventory",
+        "qualification": "Property and FF&E are broker marketed together; standalone equipment availability and representation require confirmation.",
+        "contact": {
+          "home": "https://www.vitalesdeli.com/",
+          "asset_url": "https://www.vitalesdeli.com/",
+          "identity_pattern": "Vitale",
+          "location_pattern": "Glendale|Sappington",
+          "status": "enabled",
+          "reviewed_on": "2026-12-04",
+          "access_basis": "Public factual exit announcements and business contact evidence. Robots and homepage/footer reviewed on 2026-12-04; no separate restrictive website-use terms found. Recheck robots/new terms each run; review expires in 30 days."
+        },
+        "reported_owner_pattern": "Mike Vitale"
+      },
+      {
+        "source": "louisville_exits",
+        "name": "Vincenzo's Italian Restaurant",
+        "city": "Louisville",
+        "state": "KY",
+        "event_date": "2026-12-31",
+        "exit_type": "business closure",
+        "reference": "https://capitaldigest.com/louisvilles-vincenzos-ends-40-year-run-on-dec-31/",
+        "identity_pattern": "Vincenzo",
+        "signal_pattern": "clos|final|ends",
+        "date_pattern": "Dec\\.? 31|December 31",
+        "asset_pattern": "restaurant|dining",
+        "owner_name": "Vincenzo Gabriele",
+        "owner_url": "https://www.vincenzositalianrestaurant.com/",
+        "owner_pattern": "Vincenzo Gabriele\\s+Owner.Operator",
+        "equipment_basis": "Operating restaurant and dining rooms documented; commercial kitchen equipment inferred, availability unconfirmed",
+        "qualification": "Closure is not a confirmed liquidation.",
+        "contact": {
+          "home": "https://www.vincenzositalianrestaurant.com/",
+          "asset_url": "https://www.vincenzositalianrestaurant.com/",
+          "identity_pattern": "Vincenzo",
+          "location_pattern": "Louisville",
+          "status": "enabled",
+          "reviewed_on": "2026-12-04",
+          "access_basis": "Public factual exit announcements and business contact evidence. Robots and homepage/footer reviewed on 2026-12-04; no separate restrictive website-use terms found. Recheck robots/new terms each run; review expires in 30 days."
+        }
+      },
+      {
+        "source": "public_exit_notice",
+        "name": "Reeves Cake Shop",
+        "city": "Akron",
+        "state": "OH",
+        "event_date": "2026-12-24",
+        "exit_type": "family retirement",
+        "reference": "https://www.govinfo.gov/content/pkg/CREC-2026-08-10/html/CREC-2026-08-10-pt1-PgE779-2.htm",
+        "identity_pattern": "Reeves Cake Shop",
+        "signal_pattern": "retir",
+        "date_pattern": "Christmas Eve",
+        "asset_pattern": "bakery|cakes|baking",
+        "owner_name": "Dolores Reeves",
+        "owner_url": "https://reevescakeshop.com/",
+        "owner_pattern": "Reeves Cake Shop",
+        "equipment_basis": "Scratch bakery documented; ovens and mixers inferred, no itemized equipment inventory",
+        "qualification": "Future closure independently documented; equipment ownership and sale plans unconfirmed.",
+        "contact": {
+          "home": "https://reevescakeshop.com/",
+          "asset_url": "https://reevescakeshop.com/",
+          "identity_pattern": "Reeves Cake Shop",
+          "location_pattern": "Akron",
+          "status": "enabled",
+          "reviewed_on": "2026-12-04",
+          "access_basis": "Public factual exit announcements and business contact evidence. Robots and homepage/footer reviewed on 2026-12-04; no separate restrictive website-use terms found. Recheck robots/new terms each run; review expires in 30 days."
+        },
+        "reported_owner_pattern": "Dolores and her late husband, Robert Reeves"
+      },
+      {
+        "source": "regional_exits",
+        "name": "Judge Bean's BBQ",
+        "city": "Brentwood",
+        "state": "TN",
+        "event_date": "2026-11-14",
+        "exit_type": "location closure",
+        "reference": "https://whatnow.com/nashville/restaurants/brentwoods-texas-style-bbq-spot-serves-its-final-meal-november-14/",
+        "identity_pattern": "Judge Bean",
+        "signal_pattern": "clos|final",
+        "date_pattern": "November 14",
+        "asset_pattern": "pit|barbecue|BBQ",
+        "owner_name": "Nick Anneken",
+        "owner_url": "https://judgebeans.com/brentwood-judge-beans-bbq-whole-hog-bbq",
+        "owner_pattern": "Nick Anneken, owner",
+        "equipment_basis": "Restaurant BBQ equipment documented; only surplus from closed location is a prospect",
+        "qualification": "Whole-hog catering continues and retains its new smoker. Do not treat the entire business or catering equipment as available.",
+        "contact": {
+          "home": "https://judgebeans.com/",
+          "asset_url": "https://judgebeans.com/",
+          "identity_pattern": "Judge Bean",
+          "location_pattern": "Brentwood",
+          "status": "enabled",
+          "reviewed_on": "2026-12-04",
+          "access_basis": "Public factual exit announcements and business contact evidence. Robots and homepage/footer reviewed on 2026-12-04; no separate restrictive website-use terms found. Recheck robots/new terms each run; review expires in 30 days."
+        },
+        "personal_email_pattern": "Ready to book your next event\\? Email (?P<email>[\\w.+-]+@[\\w.-]+\\.[A-Za-z]{2,})"
+      },
+      {
+        "source": "delaware_exits",
+        "name": "Dead Presidents Pub & Restaurant",
+        "city": "Wilmington",
+        "state": "DE",
+        "event_date": "2026-12-23",
+        "exit_type": "business closure",
+        "reference": "https://kiss1017.online/news/dead-presidents-pub-restaurant-closing-dec-23-after-nearly-30-years/",
+        "identity_pattern": "Dead Presidents",
+        "signal_pattern": "clos",
+        "date_pattern": "Dec\\.? 23|December 23",
+        "asset_pattern": "pub|restaurant",
+        "owner_name": "Brian Raughley",
+        "owner_url": "https://deadpresidentspub.com/contact/",
+        "owner_pattern": "Dead Presidents",
+        "equipment_basis": "Operating pub and restaurant documented; bar and kitchen equipment inferred, availability unconfirmed",
+        "qualification": "Closure is not a confirmed equipment liquidation.",
+        "contact": {
+          "home": "https://deadpresidentspub.com/contact/",
+          "asset_url": "https://deadpresidentspub.com/contact/",
+          "identity_pattern": "Dead Presidents",
+          "location_pattern": "Wilmington",
+          "status": "enabled",
+          "reviewed_on": "2026-12-04",
+          "access_basis": "Public factual exit announcements and business contact evidence. Robots and homepage/footer reviewed on 2026-12-04; no separate restrictive website-use terms found. Recheck robots/new terms each run; review expires in 30 days."
+        },
+        "reported_owner_pattern": "Brian Raughley"
+      }
+    ]
+  }
 }
