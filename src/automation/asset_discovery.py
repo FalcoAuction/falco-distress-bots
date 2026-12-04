@@ -302,11 +302,17 @@ def collect(source, state_dir, observed_on, min_price):
             from . import owner_discovery as adapter
         except ImportError:
             import owner_discovery as adapter
+    elif source.get('adapter') == 'closure':
+        try:
+            from . import closure_discovery as adapter
+        except ImportError:
+            import closure_discovery as adapter
+    client.observed_on = observed_on
     try:
         client.open(observed_on)
         urls, stats = adapter.discover(client) if adapter else discover(client)
         report.update(stats); report['discovered'] = len(urls)
-        if not urls:
+        if not urls and not stats.get('valid_empty'):
             raise SourceUnavailable('No listing links found; source may have changed')
         with closing(database(state_dir / 'history.sqlite3')) as db:
             # Revisit unseen/oldest observations first so a cap does not starve later listings.
@@ -315,7 +321,7 @@ def collect(source, state_dir, observed_on, min_price):
             report['detail_limit_reached'] = len(urls) > source['max_details']
             for url in urls[:source['max_details']]:
                 try:
-                    html = client.request(url)
+                    html = adapter.fetch_listing(client, url) if adapter and hasattr(adapter, 'fetch_listing') else client.request(url)
                     parsed = adapter.parse_listing(source, url, html, client) if adapter else parse_listing(source, url, html)
                     row = observe(db, parsed, observed_on); report['read'] += 1
                     reason = parsed['status'] if parsed['status'] != 'listed' else 'below_value_floor' if row['price'] and float(row['price']) < min_price else None

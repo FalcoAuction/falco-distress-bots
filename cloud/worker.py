@@ -88,6 +88,8 @@ def source_run(job, store, claim):
         report['detail_limit_reached'] = result.get('detail_limit_reached', False)
         report['index_limit_reached'] = result.get('index_limit_reached', False)
         report['remaining_for_today'] = result.get('remaining_for_today', 0)
+        if source.get('adapter') == 'closure':
+            report.update({k: result.get(k, 0) for k in ('source_records', 'unmapped_candidates')})
         files = muse_import.prepare_files([Path(result['csv'])]) if result.get('csv') else []
         with closing(discovery.database(root / 'history.sqlite3')) as db:
             new_state = {'listings': list(db.execute('SELECT * FROM listing_state'))}

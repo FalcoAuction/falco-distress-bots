@@ -107,6 +107,95 @@
       "reviewed_on": "2026-12-03",
       "terms_url": "https://prime100businessbrokers.com/website-terms-conditions/",
       "reason": "Website content copying and substantial commercial data reuse restricted; permission needed before automated import."
+    },
+    {
+      "status": "enabled",
+      "reviewed_on": "2026-12-04",
+      "access_basis": "Public factual closure signals and first-party business contact links. Robots and homepage/footer reviewed; no separate website-use terms found. Recheck robots and new terms on every run; stop on changed identity/contact or expired access review.",
+      "id": "closures",
+      "name": "Nashville business closure feed",
+      "home": "https://choosehowyoulose.com/",
+      "indexes": [
+        "https://choosehowyoulose.com/restaurants"
+      ],
+      "adapter": "closure",
+      "max_details": 12,
+      "seller_type": "owner",
+      "asset_class": "business_equipment",
+      "contact_profiles": [
+        {
+          "name": "51 North Taproom",
+          "home": "https://51northtaproom.com/",
+          "pages": [
+            "https://51northtaproom.com/",
+            "https://51northtaproom.com/about"
+          ],
+          "identity_pattern": "51 North Taproom",
+          "owner_name": "Will Shuff",
+          "owner_pattern": "Jamy Borda and Will Shuff",
+          "email": "will@51northtaproom.com",
+          "phone": "+16298002454",
+          "contact_scope": "named co-owner Will Shuff email; phone is the business switchboard, not a personal number",
+          "qualification": "Restaurant/bar equipment opportunity; asset ownership and availability unverified. Website also displays a New Year event promotion inconsistent with announced closure; confirm timing directly.",
+          "status": "enabled",
+          "reviewed_on": "2026-12-04",
+          "access_basis": "Public factual closure signals and first-party business contact links. Robots and homepage/footer reviewed; no separate website-use terms found. Recheck robots and new terms on every run; stop on changed identity/contact or expired access review."
+        },
+        {
+          "name": "312 Pizza Company",
+          "home": "https://312pizzaco.com/",
+          "pages": [
+            "https://312pizzaco.com/"
+          ],
+          "identity_pattern": "312 Pizza",
+          "email": "contact@312pizzaco.com",
+          "phone": "+16157307888",
+          "contact_scope": "general business inbox and business phone; no personally attributed owner email",
+          "qualification": "Germantown restaurant location closure; reports discuss continued catering/takeout. Do not infer the whole company is liquidating.",
+          "status": "enabled",
+          "reviewed_on": "2026-12-04",
+          "access_basis": "Public factual closure signals and first-party business contact links. Robots and homepage/footer reviewed; no separate website-use terms found. Recheck robots and new terms on every run; stop on changed identity/contact or expired access review."
+        },
+        {
+          "name": "Henrietta Red",
+          "home": "https://www.henriettared.com/",
+          "pages": [
+            "https://www.henriettared.com/",
+            "https://www.henriettared.com/ourteam"
+          ],
+          "identity_pattern": "Henrietta Red",
+          "email": "info@henriettared.com",
+          "phone": "+16154908042",
+          "contact_scope": "general business inbox and business phone; no personally attributed owner email",
+          "qualification": "Restaurant equipment opportunity when the lease ends; no confirmed equipment sale. Julia Sullivan is publicly identified as co-owner; the inbox is not attributed to her personally.",
+          "status": "enabled",
+          "reviewed_on": "2026-12-04",
+          "access_basis": "Public factual closure signals and first-party business contact links. Robots and homepage/footer reviewed; no separate website-use terms found. Recheck robots and new terms on every run; stop on changed identity/contact or expired access review."
+        },
+        {
+          "name": "Bearded Iris",
+          "home": "https://beardedirisbrewing.com/",
+          "pages": [
+            "https://beardedirisbrewing.com/"
+          ],
+          "identity_pattern": "Bearded Iris",
+          "phone": "+16159287988",
+          "contact_scope": "business phone only; no verified published email or personal owner phone",
+          "qualification": "Germantown taproom closure only; beer distribution continues. Do not infer production equipment or the entire business is for sale.",
+          "status": "enabled",
+          "reviewed_on": "2026-12-04",
+          "access_basis": "Public factual closure signals and first-party business contact links. Robots and homepage/footer reviewed; no separate website-use terms found. Recheck robots and new terms on every run; stop on changed identity/contact or expired access review."
+        }
+      ]
+    },
+    {
+      "id": "hays",
+      "name": "Herb Hays Furniture",
+      "home": "https://www.haysfurniture.com/",
+      "status": "permission_required",
+      "reviewed_on": "2026-12-04",
+      "terms_url": "https://www.haysfurniture.com/terms-of-use",
+      "reason": "Published License and Site Use prohibits commercial content collection and data mining/robots without written consent."
     }
   ]
 }
