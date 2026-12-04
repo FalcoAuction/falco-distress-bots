@@ -16,6 +16,47 @@ CANDIDATE = {'key': 'one', 'name': 'Example Company', 'feed': 'nashville_closure
 
 
 class LiquidationTests(unittest.TestCase):
+    def test_regional_reports_require_fresh_article_and_keep_owner_attribution(self):
+        source = {'home': 'https://news.example/', 'id': 'regional', 'city': 'Example', 'body_selector': '.article-body'}
+        article = '<h1>Example Cafe Is Closing Soon</h1><time datetime="2026-12-03"></time><div class="article-body">Cafe owner report. Owner Jane Smith told the paper.</div>'
+        client = MagicMock(); client.allowed_host.return_value = True
+        client.request.side_effect = ['<a href="/closure">Cafe closing</a>', article]
+        records = liq.regional_candidates(source, '2026-12-04', float('inf'), lambda s: client)
+        self.assertEqual(records[0]['name'], 'Example Cafe')
+        self.assertEqual(records[0]['reported_owner'], 'Jane Smith')
+        self.assertEqual(records[0]['when'], 'Closure report published 2026-12-03')
+        for text in (article.replace('2026-12-03', '2026-08-01'), article.replace('Cafe owner report.', 'Cafe will remain open.')):
+            client.request.side_effect = ['<a href="/closure">Cafe closing</a>', text]
+            self.assertEqual(liq.regional_candidates(source, '2026-12-04', float('inf'), lambda s: client), [])
+
+    def test_public_business_route_is_explicitly_not_personal_and_rejects_ambiguity(self):
+        candidate = dict(CANDIDATE, reported_owner='Jane Smith')
+        html = '<p>Example Company Nashville 615-555-0101 info@example.com</p>'
+        client = MagicMock(); client.request.return_value = html
+        contacts = liq.business_route(PROFILE, candidate, '2026-12-04', float('inf'), lambda s: client)
+        self.assertEqual(contacts[0]['verification'], 'published_company_route_reported_owner')
+        self.assertIn('Not a personal direct', contacts[0]['contact_scope'])
+        client.request.return_value += '<p>615-555-0102</p>'
+        self.assertEqual(liq.business_route(PROFILE, candidate, '2026-12-04', float('inf'), lambda s: client), [])
+        self.assertEqual(liq.business_route(PROFILE, CANDIDATE, '2026-12-04', float('inf'), lambda s: client), [])
+
+    def test_square_only_visible_rich_text_is_used(self):
+        payload = {'siteData': {'content': {'quill': {'ops': [{'insert': 'Visible 615-555-0101'}]}}},
+                   'privateData': {'quill': {'ops': [{'insert': 'Hidden 615-555-9999'}]}}}
+        html = '<script>window.__BOOTSTRAP_STATE__ = ' + json.dumps(payload) + ';</script><script>"secret@example.com"</script>'
+        text = liq.visible_contact_text(html)
+        self.assertIn('Visible', text); self.assertNotIn('Hidden', text); self.assertNotIn('secret', text)
+
+    def test_market_state_is_checkpointed_and_partial_market_keeps_job_due(self):
+        with patch.object(liq, 'closure_candidates', return_value=([], 0)), \
+                patch.object(liq.market, 'collect', return_value=({'listings': {'one': {}}}, [{'seller_name': 'Jane Smith'}],
+                    {'errors': 0, 'remaining_for_today': 2})) as collect:
+            state, rows, report = liq.collect({'markets': {'market': {'old': True}}}, [], '2026-12-04', {},
+                                              {'companies': [], 'market_sources': [{'id': 'market'}]})
+        self.assertEqual(collect.call_args.args[1], {'old': True})
+        self.assertEqual(state['markets']['market'], {'listings': {'one': {}}})
+        self.assertEqual(report['status'], 'partial'); self.assertEqual(len(rows), 1)
+
     def test_named_role_and_contact_must_share_person_card(self):
         found = liq.card_contacts(CARD, 'https://example.com/team', PROFILE['home'])
         self.assertEqual([(c['name'], c['email']) for c in found], [('Jane Smith', 'jane@example.com')])

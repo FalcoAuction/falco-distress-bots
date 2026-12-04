@@ -15,10 +15,12 @@ from bs4 import BeautifulSoup
 
 try:
     from . import asset_discovery as shared, closure_discovery as closures, owner_discovery as owner
+    from . import owner_market_discovery as market
 except ImportError:
     import asset_discovery as shared
     import closure_discovery as closures
     import owner_discovery as owner
+    import owner_market_discovery as market
 
 
 CONFIG = shared.CONFIG.with_name('liquidation_sources.json')
@@ -74,6 +76,90 @@ def closure_candidates(source, today, deadline, client_factory=shared.PublicClie
         return [dict(r, key=key('closure', closures.name_key(r['name']), r['area']),
                      feed='nashville_closures', signal='Published business-location closure announcement', gate='')
                 for r in records], total
+    finally:
+        client.session.close()
+
+
+def regional_candidates(source, today, deadline, client_factory=shared.PublicClient):
+    """Discover current closure articles, keeping unknown businesses in the review queue."""
+    client = client_factory(source); client.deadline = deadline
+    try:
+        client.open(today)
+        soup = BeautifulSoup(client.request(source['home']), 'html.parser')
+        links = sorted({urljoin(source['home'], a['href']) for a in soup.select('a[href]')
+                        if re.search(r'\b(?:closing|closes|to close|will close)\b', a.get_text(' ', strip=True), re.I)
+                        and client.allowed_host(urljoin(source['home'], a['href']))})
+        found = []
+        if len(links) > 15:
+            raise ValueError('Regional closure index needs pagination review')
+        for url in links:
+            soup = BeautifulSoup(client.request(url), 'html.parser')
+            title = soup.select_one('h1'); published = soup.select_one('time[datetime]')
+            body = soup.select_one(source['body_selector'])
+            if not title or not published or not body:
+                raise ValueError('Regional article selectors changed')
+            when = published['datetime'][:10]
+            if not 0 <= (date.fromisoformat(today) - date.fromisoformat(when)).days <= 60:
+                continue
+            match = re.match(r'^(.{3,100}?) (?:Is Closing|Will Close|to Close|Closes)\b', title.get_text(' ', strip=True), re.I)
+            text = body.get_text(' ', strip=True)
+            if not match or not re.search(r'\b(?:business|cafe|shop|restaurant|factory|brewery)\b', text, re.I):
+                continue
+            if re.search(r'\b(?:reversed plans|will remain open|already sold|auction scheduled)\b', text, re.I):
+                continue
+            named = re.search(r'\bOwner ([A-Z][a-z]+(?: [A-Z][a-z]+){1,2}) (?:told|said|announced)\b', text)
+            name = match[1]
+            found.append({'key': key(source['id'], name, source['city']), 'feed': source['id'], 'name': name,
+                          'reference': url, 'when': 'Closure report published ' + when, 'area': source['city'],
+                          'signal': 'Recent published business closure report', 'gate': '',
+                          'reported_owner': named[1] if named else '', 'report_sha256': hashlib.sha256(text.encode()).hexdigest()})
+        return found
+    finally:
+        client.session.close()
+
+
+def visible_contact_text(html):
+    soup = BeautifulSoup(html, 'html.parser'); text = []
+    # Square publishes the same visible rich-text blocks in its bootstrap payload.
+    # Read only Quill text, never arbitrary script strings, private APIs or contacts.
+    for script in soup.select('script'):
+        raw = script.get_text().strip()
+        if raw.startswith('window.__BOOTSTRAP_STATE__ = '):
+            data = json.loads(raw.split('=', 1)[1].strip().rstrip(';'))
+            def walk(value):
+                if isinstance(value, dict):
+                    if isinstance(value.get('quill'), dict):
+                        text.extend(op['insert'] for op in value['quill'].get('ops', []) if isinstance(op.get('insert'), str))
+                    for v in value.values():
+                        walk(v)
+                elif isinstance(value, list):
+                    for v in value:
+                        walk(v)
+            walk(data.get('siteData', {}))
+        script.decompose()
+    for n in soup(['style']):
+        n.decompose()
+    return soup.get_text(' ', strip=True) + ' ' + ' '.join(text)
+
+
+def business_route(profile, candidate, today, deadline, client_factory=shared.PublicClient):
+    """A published company route to a reported owner is never a personal direct line."""
+    if not person_name(candidate.get('reported_owner', '')):
+        return []
+    client = client_factory(profile); client.deadline = deadline
+    try:
+        client.open(today); html = client.request(profile['home']); text = visible_contact_text(html)
+        if not re.search(profile['identity_pattern'], text, re.I) or not re.search(profile['location_pattern'], text, re.I):
+            raise ValueError('Business identity no longer matches reported closure')
+        emails = {owner.email(v) for v in re.findall(r'[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}', text)} - {''}
+        phones = {owner.phone(v) for v in re.findall(r'(?<!\d)(?:\+?1[ .-]?)?\(?\d{3}\)?[ .-]\d{3}[ .-]\d{4}(?!\d)', text)} - {''}
+        if len(emails) > 1 or len(phones) != 1:
+            return []
+        return [{'name': candidate['reported_owner'], 'role': 'Owner reported by ' + candidate['reference'],
+                 'email': next(iter(emails), ''), 'phone': next(iter(phones)), 'evidence_url': profile['home'],
+                 'evidence_sha256': hashlib.sha256(html.encode()).hexdigest(),
+                 'verification': 'published_company_route_reported_owner',
+                 'contact_scope': 'BUSINESS switchboard/inbox; ask for reported owner. Not a personal direct phone/email. Owner attribution: ' + candidate['reference']}]
     finally:
         client.session.close()
 
@@ -180,10 +266,10 @@ def csv_row(candidate, profile, contact, today):
                seller_name=contact['name'], seller_company=profile.get('company', candidate['name']), seller_type='owner',
                seller_email=contact['email'], seller_phone=contact['phone'], location_city=profile.get('city', ''),
                location_state='TN', out_of_region='no', score='5',
-               signals=candidate['signal'], contact_source=contact['evidence_url'] + '; public name, role and contact verified ' + today +
+               signals=candidate['signal'], contact_source=contact['evidence_url'] + '; ' + contact['verification'] + '; observed ' + today +
                '; role: ' + contact['role'] + '; ' + contact['contact_scope'] + '; sha256:' + contact['evidence_sha256'],
                notes='Closure source: ' + candidate['reference'] + '; reported timing: ' + candidate['when'] +
-               '; location: ' + candidate['area'] + '. Public role/contact verified; email deliverability, current asset ownership, ' +
+               '; location: ' + candidate['area'] + '. ' + contact['contact_scope'] + '; email deliverability, current asset ownership, ' +
                'sale authority, liens, equipment availability/value and existing auction agreements remain unverified. ' +
                profile.get('qualification', '') + ' Closure does not establish liquidation. No outreach authorization.')
     return row
@@ -200,6 +286,13 @@ def collect(state, warn_rows, today, source_config, registry=None, client_factor
         fresh += records; report['closure_records'] = count
     except (shared.SourceUnavailable, ValueError, shared.requests.RequestException):
         report['errors'] += 1; report['closure_records'] = 0
+    report['regional_records'] = 0
+    for source in registry.get('regional_sources', []):
+        try:
+            regional = regional_candidates(source, today, deadline, client_factory)
+            fresh += regional; report['regional_records'] += len(regional)
+        except (shared.SourceUnavailable, ValueError, shared.requests.RequestException):
+            report['errors'] += 1
     profiles = {closures.name_key(alias): p for p in registry['companies'] for alias in p['names']}
     blocked = {closures.name_key(p['name']): p['reason'] for p in registry.get('blocked_companies', [])}
     fresh_keys = {c['key'] for c in fresh}
@@ -228,7 +321,9 @@ def collect(state, warn_rows, today, source_config, registry=None, client_factor
         if not reason:
             candidate['attempted_on'] = today
             try:
-                contacts = discover_contacts(profile, today, deadline, client_factory)
+                contacts = (business_route(profile, candidate, today, deadline, client_factory)
+                            if profile.get('contact_mode') == 'company_route' else
+                            discover_contacts(profile, today, deadline, client_factory))
                 candidate['contacts'] = contacts
                 if not contacts:
                     reason = 'no_named_decision_maker_contact'
@@ -246,7 +341,14 @@ def collect(state, warn_rows, today, source_config, registry=None, client_factor
     # Retain inactive evidence for 180 days, keeping the job state bounded.
     cutoff = (date.fromisoformat(today) - timedelta(days=180)).isoformat()
     queue = {k: v for k, v in queue.items() if v.get('last_seen', today) >= cutoff}
+    markets = dict(state.get('markets', {})); market_reports = []
+    for source in registry.get('market_sources', []):
+        market_state, market_rows, market_report = market.collect(source, markets.get(source['id'], {}), today, deadline, client_factory)
+        markets[source['id']] = market_state; market_reports.append(market_report)
+        rows.extend(market_rows); report['errors'] += market_report['errors']
+        remaining += market_report['remaining_for_today']
+    report['markets'] = market_reports
     report.update(discovered=len(fresh), exported=len(rows), held=dict(held), remaining_for_today=remaining,
                   verified_businesses=sum(c['status'] == 'verified_contact_ready' for c in queue.values()),
                   status='partial' if report['errors'] or remaining else 'ok')
-    return {'candidates': queue}, rows, report
+    return {'candidates': queue, 'markets': markets}, rows, report

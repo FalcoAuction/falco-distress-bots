@@ -153,6 +153,24 @@
       "worksite_pattern": "577 Opry Mills",
       "city": "Nashville",
       "qualification": "Corporate worksite closure; vessel/asset disposition unverified."
+    },
+    {
+      "names": [
+        "Voodoo Cafe"
+      ],
+      "feeds": [
+        "bartlett_closures"
+      ],
+      "contact_mode": "company_route",
+      "home": "https://www.voodoocafebartlett.com/",
+      "asset_url": "https://www.voodoocafebartlett.com/",
+      "identity_pattern": "Voodoo Cafe",
+      "location_pattern": "Bartlett",
+      "city": "Bartlett",
+      "status": "enabled",
+      "reviewed_on": "2026-12-04",
+      "access_basis": "Public first-party business contact block in Square visible rich text; reviewed homepage and robots. Honor five-second crawl delay. No separate website-use restriction found. Owner attribution comes from the dated local closure report; business route is not a personal contact.",
+      "qualification": "Reported December 31, 2026 closure. Remaining cafe/food-truck equipment, ownership, value and existing disposition agreements require confirmation."
     }
   ],
   "blocked_companies": [
@@ -160,6 +178,36 @@
       "name": "Identity Group",
       "reason": "permission_required",
       "terms_url": "https://identitygroup.com/pages/resources-terms-of-service"
+    }
+  ],
+  "market_sources": [
+    {
+      "id": "al_market",
+      "name": "Alabama Farmers and Consumers Bulletin",
+      "home": "https://agi-app.alabama.gov/Executive/Classifieds/ClassifiedSearch",
+      "status": "enabled",
+      "reviewed_on": "2026-12-04",
+      "access_basis": "Public state-published advertiser facts, with named seller contacts. Reviewed the official bulletin landing page, public search and detail pages, and robots. No separate website-use restriction found. Submit only the public read-only search form; no account, posting, contact or paid request.",
+      "categories": {
+        "4": "Equipment",
+        "11": "Machinery",
+        "18": "Trucks & Trailers",
+        "5": "Farms for Sale"
+      },
+      "max_pages_per_category": 12,
+      "min_equipment_asking": 25000,
+      "min_farm_asking": 100000
+    }
+  ],
+  "regional_sources": [
+    {
+      "id": "bartlett_closures",
+      "home": "https://bartlettreport.com/",
+      "city": "Bartlett",
+      "body_selector": ".article-body",
+      "status": "enabled",
+      "reviewed_on": "2026-12-04",
+      "access_basis": "Public factual closure reporting; reviewed homepage, article and robots allowing public paths. No separate website-use restriction found. Retain identity, date and evidence hash, not full articles."
     }
   ]
 }

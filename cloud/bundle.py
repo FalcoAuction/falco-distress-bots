@@ -14,6 +14,7 @@ def build(destination, importer):
                     'owner_discovery.py': root / 'src/automation/owner_discovery.py',
                     'closure_discovery.py': root / 'src/automation/closure_discovery.py',
                     'liquidation_discovery.py': root / 'src/automation/liquidation_discovery.py',
+                    'owner_market_discovery.py': root / 'src/automation/owner_market_discovery.py',
                     'liquidation_sources.json': root / 'src/automation/liquidation_sources.json',
                     'asset_sources.json': root / 'src/automation/asset_sources.json', 'muse_import.py': importer})
     for name, path in sources.items():
