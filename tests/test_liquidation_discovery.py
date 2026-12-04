@@ -104,17 +104,36 @@ class LiquidationTests(unittest.TestCase):
 
     def test_unknown_candidates_persist_and_can_be_resolved_on_later_run(self):
         registry = {'companies': []}
-        with patch.object(liq, 'closure_candidates', return_value=([CANDIDATE.copy()], 1)):
+        with patch.object(liq, 'closure_candidates', return_value=([CANDIDATE.copy()], 1)), \
+                patch.object(liq, 'automatic_report', side_effect=ValueError('owner_missing')) as automatic:
             state, rows, report = liq.collect({}, [], '2026-12-04', {}, registry)
             self.assertEqual(rows, [])
-            self.assertEqual(state['candidates']['one']['status'], 'company_domain_needs_review')
-            contacts = liq.card_contacts(CARD, PROFILE['home'], PROFILE['home'])
-            with patch.object(liq, 'discover_contacts', return_value=contacts):
-                updated, rows, report = liq.collect(state, [], '2026-12-05', {}, {'companies': [PROFILE]})
+            self.assertEqual(state['candidates']['one']['status'], 'automatic_retry')
+            with patch.object(liq, 'automatic_report', return_value={'seller_name':'Jane Smith'}):
+                updated, rows, report = liq.collect(state, [], '2026-12-05', {}, registry)
             self.assertEqual(len(rows), 1)
-            self.assertEqual(rows[0]['first_seen_date'], '2026-12-04')
-            self.assertIn('sale authority', rows[0]['notes'])
-            self.assertEqual(updated['candidates']['one']['contacts'], contacts)
+            self.assertEqual(updated['candidates']['one']['first_seen'], '2026-12-04')
+            self.assertTrue(updated['candidates']['one']['automatic'])
+            self.assertEqual(report['automatic_legacy_qualified'], 1)
+
+    def test_automatic_legacy_overflow_resumes_without_manual_review(self):
+        records = [dict(CANDIDATE, key=str(n), name='Example '+str(n)) for n in range(5)]
+        with patch.object(liq, 'closure_candidates', side_effect=lambda *a: ([r.copy() for r in records], 5)), \
+                patch.object(liq, 'automatic_report', return_value={'seller_name':'Jane Smith'}) as automatic:
+            state, rows, report = liq.collect({}, [], '2026-12-04', {}, {'companies': []})
+            self.assertEqual(len(rows), 4); self.assertEqual(report['remaining_for_today'], 1)
+            state, rows, report = liq.collect(state, [], '2026-12-04', {}, {'companies': []})
+            self.assertEqual(len(rows), 1); self.assertEqual(report['remaining_for_today'], 0)
+            self.assertEqual(automatic.call_count, 5)
+
+    def test_automatic_legacy_does_not_bypass_warn_or_permission_gates(self):
+        records = [dict(CANDIDATE, feed='tn_warn', gate='worksite_identity_review')]
+        with patch.object(liq, 'closure_candidates', return_value=(records, 1)), patch.object(liq, 'automatic_report') as automatic:
+            _, rows, _ = liq.collect({}, [], '2026-12-04', {}, {'companies': []})
+            automatic.assert_not_called(); self.assertEqual(rows, [])
+        with patch.object(liq, 'closure_candidates', return_value=([CANDIDATE.copy()], 1)), patch.object(liq, 'automatic_report') as automatic:
+            _, rows, _ = liq.collect({}, [], '2026-12-04', {}, {'companies': [], 'blocked_companies':[{'name':CANDIDATE['name'],'reason':'permission_required'}]})
+            automatic.assert_not_called(); self.assertEqual(rows, [])
 
     def test_blocked_source_is_never_fetched(self):
         with patch.object(liq, 'closure_candidates', return_value=([CANDIDATE.copy()], 1)), patch.object(liq, 'discover_contacts') as crawl:
