@@ -22,7 +22,7 @@ except ImportError:
 EXIT = re.compile(r'\bclos(?:e[sd]?|ing|ure)|\bretir(?:e[sd]?|ing|ement)|\bshut(?:s|ting)?\s*(?:down|doors)|\bfinal (?:meal|day)|\bliquidat', re.I)
 BUSINESS = re.compile(r'\b(?:bakery|restaurant|deli|pub|cafe|brewery|shop|factory|manufactur\w*|printing|repair|fabricat\w*)\b', re.I)
 STOP = re.compile(r'\b(?:auction scheduled|auction will|auctioneer|sold the business|business has been sold|will remain open|closure (?:cancelled|canceled)|no longer closing)\b', re.I)
-AUTO_STOP = re.compile(STOP.pattern + r'|\b(?:temporar\w*|relocat\w*|new owner|under new ownership|reopen\w*|continue\w* catering|future (?:is )?unclear)\b|\b(?:death|passing) of.{0,50}\bowner\b|\bowner.{0,50}\b(?:died|passed away)\b', re.I)
+AUTO_STOP = re.compile(STOP.pattern + r'|\b(?:temporar\w*|relocat\w*|new owner|under new ownership|reopen\w*|continue\w* catering)\b|\b(?:death|passing) of.{0,50}\bowner\b|\bowner.{0,50}\b(?:died|passed away)\b', re.I)
 OWNER = re.compile(r'\b(?:[Oo]wner|[Cc]o-owner|[Oo]wned by)\s+([A-Z][a-z\x27\u2019-]+(?:\s+[A-Z][a-z\x27\u2019-]+){1,2})\b')
 PHONE = re.compile(r'(?<!\d)(?:\+?1[ .-]?)?\(?\d{3}\)?[ .-]+\d{3}[ .-]\d{4}(?!\d)')
 BLOCKED_HOSTS = ('facebook.com', 'instagram.com', 'linkedin.com', 'yelp.com', 'google.com', 'youtube.com', 'x.com', 'twitter.com')

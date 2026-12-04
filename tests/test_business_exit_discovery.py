@@ -85,6 +85,13 @@ class AutomaticQualificationTests(unittest.TestCase):
         article = AUTO_ARTICLE.replace('<h1>Example Repair Shop Closing December 24</h1>', '<h1>Local Shop Closing December 24</h1>')
         self.assertEqual(self.qualify(article=article)['seller_company'], 'Example Repair Shop')
 
+    def test_verified_retirement_does_not_claim_business_closure(self):
+        article = AUTO_ARTICLE.replace('Closing', 'Owner Retiring').replace('closing', 'retiring')
+        article = article.replace('</p>', 'The future is unclear.</p>')
+        row = self.qualify(article=article)
+        self.assertTrue(row['signals'].startswith('retirement;'))
+        self.assertIn('availability unconfirmed', row['notes'])
+
     def test_schema_name_objects_do_not_crash_collector(self):
         home = AUTO_HOME.replace('<body>', '<script type="application/ld+json">{"@type":"Organization","name":{"bad":"shape"},"address":{}}</script><body>')
         self.assertEqual(self.qualify(home=home)['seller_name'], 'Jane Smith')
