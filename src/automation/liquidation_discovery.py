@@ -235,8 +235,10 @@ def collect(state, warn_rows, today, source_config, registry=None, client_factor
                 else:
                     for contact in contacts:
                         rows.append(csv_row(candidate, profile, contact, today))
-            except (shared.SourceUnavailable, ValueError, shared.requests.RequestException):
+            except (shared.SourceUnavailable, ValueError, shared.requests.RequestException) as exc:
                 reason = 'contact_source_unavailable_or_changed'; report['errors'] += 1
+                candidate['hold_detail'] = str(exc)[:180]
+                candidate['contact_source'] = profile['home']
         candidate['status'] = reason or 'verified_contact_ready'
         if reason:
             held[reason] += 1

@@ -88,6 +88,15 @@ class LiquidationTests(unittest.TestCase):
         self.assertEqual(rows, []); self.assertEqual(report['remaining_for_today'], 1)
         self.assertEqual(report['status'], 'partial')
 
+    def test_contact_source_failure_keeps_reason_and_never_exports_old_evidence(self):
+        with patch.object(liq, 'closure_candidates', return_value=([CANDIDATE.copy()], 1)), \
+                patch.object(liq, 'discover_contacts', side_effect=liq.shared.SourceUnavailable('HTTP 503; not read, not sold')):
+            state, rows, report = liq.collect({}, [], '2026-12-04', {}, {'companies': [PROFILE]})
+        self.assertEqual(rows, [])
+        self.assertEqual(report['status'], 'partial')
+        self.assertIn('HTTP 503', state['candidates']['one']['hold_detail'])
+        self.assertEqual(state['candidates']['one']['contact_source'], PROFILE['home'])
+
     def test_disappeared_signal_cannot_reexport_old_contact(self):
         with patch.object(liq, 'closure_candidates', return_value=([], 1)):
             state, rows, report = liq.collect({'candidates': {'one': dict(CANDIDATE, last_seen='2026-12-03', contacts=[{'name': 'Old'}])}}, [], '2026-12-04', {}, {'companies': []})
