@@ -16,11 +16,13 @@ from bs4 import BeautifulSoup
 try:
     from . import asset_discovery as shared, closure_discovery as closures, owner_discovery as owner
     from . import owner_market_discovery as market
+    from . import business_exit_discovery as exits
 except ImportError:
     import asset_discovery as shared
     import closure_discovery as closures
     import owner_discovery as owner
     import owner_market_discovery as market
+    import business_exit_discovery as exits
 
 
 CONFIG = shared.CONFIG.with_name('liquidation_sources.json')
@@ -275,9 +277,11 @@ def csv_row(candidate, profile, contact, today):
     return row
 
 
-def collect(state, warn_rows, today, source_config, registry=None, client_factory=shared.PublicClient, budget=200):
+def collect(state, warn_rows, today, source_config, registry=None, client_factory=shared.PublicClient, budget=240):
     registry = registry or json.loads(CONFIG.read_text())
     deadline = time.monotonic() + budget
+    exit_state, exit_rows, exit_report = exits.collect(registry.get('business_exits', {}), state.get('business_exits', {}),
+                                                     today, min(deadline, time.monotonic()+100), client_factory)
     queue = dict(state.get('candidates', {})); report = {'source': 'liquidations', 'errors': 0, 'exported': 0}
     fresh = warn_candidates(warn_rows, date.fromisoformat(today))
     report['warn_records'] = len(warn_rows)
@@ -299,7 +303,8 @@ def collect(state, warn_rows, today, source_config, registry=None, client_factor
     for k, previous in queue.items():
         if k not in fresh_keys:
             previous['status'] = 'not_in_current_feed'
-    rows = []; held = Counter(); remaining = 0
+    rows = list(exit_rows); held = Counter(); remaining = exit_report['remaining_for_today']
+    report['business_exits'] = exit_report; report['errors'] += exit_report['errors']
     # Resume least recently attempted candidates first, so timeouts cannot starve a company.
     fresh.sort(key=lambda c: (queue.get(c['key'], {}).get('attempted_on', ''), c['key']))
     for candidate in fresh:
@@ -351,4 +356,4 @@ def collect(state, warn_rows, today, source_config, registry=None, client_factor
     report.update(discovered=len(fresh), exported=len(rows), held=dict(held), remaining_for_today=remaining,
                   verified_businesses=sum(c['status'] == 'verified_contact_ready' for c in queue.values()),
                   status='partial' if report['errors'] or remaining else 'ok')
-    return {'candidates': queue, 'markets': markets}, rows, report
+    return {'candidates': queue, 'markets': markets, 'business_exits': exit_state}, rows, report
