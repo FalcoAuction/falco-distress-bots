@@ -1,0 +1,165 @@
+{
+  "companies": [
+    {
+      "home": "https://51northtaproom.com/",
+      "pages": [
+        "https://51northtaproom.com/",
+        "https://51northtaproom.com/about"
+      ],
+      "identity_pattern": "51 North Taproom",
+      "status": "enabled",
+      "reviewed_on": "2026-12-04",
+      "access_basis": "Public factual closure signals and first-party business contact links. Robots and homepage/footer reviewed; no separate website-use terms found. Recheck robots and new terms on every run; stop on changed identity/contact or expired access review.",
+      "qualification": "Restaurant/bar equipment opportunity; asset ownership and availability unverified. Website also displays a New Year event promotion inconsistent with announced closure; confirm timing directly.",
+      "names": [
+        "51 North Taproom"
+      ],
+      "feeds": [
+        "nashville_closures"
+      ],
+      "asset_url": "https://51northtaproom.com/",
+      "location_pattern": "Nashville",
+      "city": "Nashville",
+      "reviewed_attributions": [
+        {
+          "page": "https://51northtaproom.com/about",
+          "name": "Will Shuff",
+          "role": "Co-owner",
+          "role_pattern": "Jamy Borda and Will Shuff",
+          "email": "will@51northtaproom.com"
+        }
+      ]
+    },
+    {
+      "home": "https://312pizzaco.com/",
+      "pages": [
+        "https://312pizzaco.com/"
+      ],
+      "identity_pattern": "312 Pizza",
+      "status": "enabled",
+      "reviewed_on": "2026-12-04",
+      "access_basis": "Public factual closure signals and first-party business contact links. Robots and homepage/footer reviewed; no separate website-use terms found. Recheck robots and new terms on every run; stop on changed identity/contact or expired access review.",
+      "qualification": "Germantown restaurant location closure; reports discuss continued catering/takeout. Do not infer the whole company is liquidating.",
+      "names": [
+        "312 Pizza Company"
+      ],
+      "feeds": [
+        "nashville_closures"
+      ],
+      "asset_url": "https://312pizzaco.com/",
+      "location_pattern": "Nashville",
+      "city": "Nashville"
+    },
+    {
+      "home": "https://www.henriettared.com/",
+      "pages": [
+        "https://www.henriettared.com/",
+        "https://www.henriettared.com/ourteam"
+      ],
+      "identity_pattern": "Henrietta Red",
+      "status": "enabled",
+      "reviewed_on": "2026-12-04",
+      "access_basis": "Public factual closure signals and first-party business contact links. Robots and homepage/footer reviewed; no separate website-use terms found. Recheck robots and new terms on every run; stop on changed identity/contact or expired access review.",
+      "qualification": "Restaurant equipment opportunity when the lease ends; no confirmed equipment sale. Julia Sullivan is publicly identified as co-owner; the inbox is not attributed to her personally.",
+      "names": [
+        "Henrietta Red"
+      ],
+      "feeds": [
+        "nashville_closures"
+      ],
+      "asset_url": "https://www.henriettared.com/",
+      "location_pattern": "Nashville",
+      "city": "Nashville"
+    },
+    {
+      "home": "https://beardedirisbrewing.com/",
+      "pages": [
+        "https://beardedirisbrewing.com/"
+      ],
+      "identity_pattern": "Bearded Iris",
+      "status": "enabled",
+      "reviewed_on": "2026-12-04",
+      "access_basis": "Public factual closure signals and first-party business contact links. Robots and homepage/footer reviewed; no separate website-use terms found. Recheck robots and new terms on every run; stop on changed identity/contact or expired access review.",
+      "qualification": "Germantown taproom closure only; beer distribution continues. Do not infer production equipment or the entire business is for sale.",
+      "names": [
+        "Bearded Iris"
+      ],
+      "feeds": [
+        "nashville_closures"
+      ],
+      "asset_url": "https://beardedirisbrewing.com/",
+      "location_pattern": "Nashville",
+      "city": "Nashville"
+    },
+    {
+      "home": "https://levysclothes.com/",
+      "status": "enabled",
+      "reviewed_on": "2026-12-03",
+      "access_basis": "Reviewed public HTML, robots and homepage/footer links. No separate website-use restriction found for these paths; only factual listing/contact fields retained, no photos or full descriptions. Recheck robots every run; stop on new terms or expired review.",
+      "names": [
+        "Levy's Clothier"
+      ],
+      "feeds": [
+        "nashville_closures"
+      ],
+      "asset_url": "https://levysclothes.com/",
+      "pages": [
+        "https://levysclothes.com/pages/meet-the-team"
+      ],
+      "identity_pattern": "Levy",
+      "location_pattern": "Nashville",
+      "city": "Nashville",
+      "qualification": "Closing retail business; remaining inventory and fixtures require confirmation."
+    },
+    {
+      "status": "enabled",
+      "reviewed_on": "2026-12-04",
+      "access_basis": "Public first-party identity and contact facts. Robots and home/footer reviewed; no separate website-use terms found. Honor robots, stop on new terms and expire review after 30 days.",
+      "names": [
+        "Deacon's New South"
+      ],
+      "feeds": [
+        "nashville_closures"
+      ],
+      "home": "https://www.amarshallhospitality.com/",
+      "asset_url": "https://www.amarshallhospitality.com/restaurants",
+      "pages": [
+        "https://www.amarshallhospitality.com/contact"
+      ],
+      "identity_pattern": "A\\.? Marshall",
+      "location_pattern": "Tennessee|Franklin|Nashville",
+      "company": "A. Marshall Hospitality",
+      "city": "Nashville",
+      "qualification": "Parent company contact for Deacon's New South location only; other operations continue."
+    },
+    {
+      "status": "enabled",
+      "reviewed_on": "2026-12-04",
+      "access_basis": "Public first-party identity and contact facts. Robots and home/footer reviewed; no separate website-use terms found. Honor robots, stop on new terms and expire review after 30 days.",
+      "names": [
+        "General Jackson Showboat"
+      ],
+      "feeds": [
+        "tn_warn"
+      ],
+      "home": "https://www.generaljackson.com/",
+      "asset_url": "https://www.generaljackson.com/",
+      "pages": [
+        "https://www.generaljackson.com/about-us",
+        "https://www.generaljackson.com/contact-us"
+      ],
+      "identity_pattern": "General Jackson",
+      "location_pattern": "Nashville",
+      "worksite_pattern": "577 Opry Mills",
+      "city": "Nashville",
+      "qualification": "Corporate worksite closure; vessel/asset disposition unverified."
+    }
+  ],
+  "blocked_companies": [
+    {
+      "name": "Identity Group",
+      "reason": "permission_required",
+      "terms_url": "https://identitygroup.com/pages/resources-terms-of-service"
+    }
+  ]
+}

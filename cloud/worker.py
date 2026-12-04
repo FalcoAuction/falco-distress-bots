@@ -1,5 +1,6 @@
 """Cloud adapters for the existing collector/parser and protected import RPC."""
 import email
+import csv
 import hashlib
 import imaplib
 import json
@@ -15,6 +16,7 @@ from pathlib import Path
 import requests
 import asset_discovery as discovery
 import muse_import
+import liquidation_discovery as liquidation
 
 MAILBOX = 'patarmour2003@gmail.com'
 CSV_NAME = re.compile(r'falco-assets-\d{4}-\d{2}-\d{2}\.csv', re.I)
@@ -22,7 +24,7 @@ MAX_ATTACHMENT = 4 * 1024 * 1024
 
 
 def collector_jobs():
-    return {s['id'] for s in json.loads(discovery.CONFIG.read_text())['sources'] if s['status'] == 'enabled'}
+    return {s['id'] for s in json.loads(discovery.CONFIG.read_text())['sources'] if s['status'] == 'enabled'} | {'liquidations'}
 
 
 class WorkerError(RuntimeError):
@@ -43,6 +45,18 @@ class Store:
 
     def claim(self, job):
         return self.request('POST', 'rpc/asset_worker_claim', json={'p_job': job})
+
+    def warn_rows(self):
+        rows = []
+        while True:
+            page = self.request('GET', 'homeowner_requests_staging', params={
+                'select': 'id,full_name,raw_payload', 'bot_source': 'eq.warn_notices',
+                'order': 'id', 'limit': 500, 'offset': len(rows)})
+            rows.extend(page)
+            if len(page) < 500:
+                return rows
+            if len(rows) >= 10000:
+                raise WorkerError('warn_candidate_limit_requires_review')
 
     def checkpoint(self, job, token, state, files=None, snapshots=None, report=None, status='running'):
         return self.request('POST', 'rpc/asset_worker_checkpoint', json={
@@ -101,6 +115,32 @@ def source_run(job, store, claim):
         imported = store.checkpoint(job, claim['token'], new_state, files, snapshots, report, status)
         report['import'] = imported
         return report
+
+
+def liquidation_run(store, claim):
+    today = datetime.now(timezone.utc).date().isoformat()
+    if claim['state'].get('completed_on') == today:
+        report = dict(claim['state'].get('last_report', {}), job='liquidations', status='ok', already_completed=True)
+        store.checkpoint('liquidations', claim['token'], claim['state'], report=report, status='ok')
+        return report
+    source = next(s for s in json.loads(discovery.CONFIG.read_text())['sources'] if s['id'] == 'closures')
+    state, rows, report = liquidation.collect(claim['state'], store.warn_rows(), today, source)
+    with tempfile.TemporaryDirectory(prefix='falco-liquidation-') as folder:
+        files = []
+        if rows:
+            path = Path(folder) / ('falco-liquidations-' + today + '.csv')
+            with path.open('w', encoding='utf-8', newline='') as stream:
+                writer = csv.DictWriter(stream, fieldnames=discovery.HEADERS)
+                writer.writeheader(); writer.writerows(rows)
+            files = muse_import.prepare_files([path])
+        if report['status'] == 'ok':
+            state['completed_on'] = today
+        state['last_report'] = dict(report)
+        # Candidate evidence and the protected import commit together. A lost response
+        # replays the same file safely; no separate contact-writing code exists here.
+        report['import'] = store.checkpoint('liquidations', claim['token'], state, files,
+                                            report=report, status=report['status'])
+    return report
 
 
 def attachments(raw):
@@ -209,7 +249,11 @@ def run(job, store=None):
     if claim.get('busy'):
         return {'job': job, 'status': 'busy'}
     try:
-        return mail_run(store, claim) if job == 'muse' else source_run(job, store, claim)
+        if job == 'muse':
+            return mail_run(store, claim)
+        if job == 'liquidations':
+            return liquidation_run(store, claim)
+        return source_run(job, store, claim)
     except Exception as exc:
         code = str(exc) if isinstance(exc, WorkerError) else type(exc).__name__
         # Never checkpoint possibly mutated in-memory receipts after a failed transaction.
