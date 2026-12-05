@@ -5,6 +5,7 @@ import json
 import re
 import socket
 import time
+import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from email.utils import parsedate_to_datetime
@@ -24,9 +25,11 @@ BUSINESS = re.compile(r'\b(?:bakery|restaurant|deli|pub|cafe|brewery|shop|factor
 STOP = re.compile(r'\b(?:auction scheduled|auction will|auctioneer|sold the business|business has been sold|will remain open|closure (?:cancelled|canceled)|no longer closing)\b', re.I)
 AUTO_STOP = re.compile(STOP.pattern + r'|\b(?:temporar\w*|relocat\w*|new owner|under new ownership|reopen\w*|continue\w* catering)\b|\b(?:death|passing) of.{0,50}\bowner\b|\bowner.{0,50}\b(?:died|passed away)\b', re.I)
 OWNER = re.compile(r'\b(?:[Oo]wner|[Cc]o-owner|[Oo]wned by)\s+([A-Z][a-z\x27\u2019-]+(?:\s+[A-Z][a-z\x27\u2019-]+){1,2})\b')
+OWNER_AFTER = re.compile(r'\b([A-Z][a-z\x27\u2019-]+(?:\s+[A-Z][a-z\x27\u2019-]+){1,2}),\s+(?:the )?(?:co-)?owner\b')
+MATCH_REVISION = 2
 PHONE = re.compile(r'(?<!\d)(?:\+?1[ .-]?)?\(?\d{3}\)?[ .-]+\d{3}[ .-]\d{4}(?!\d)')
 BLOCKED_HOSTS = ('facebook.com', 'instagram.com', 'linkedin.com', 'yelp.com', 'google.com', 'youtube.com', 'x.com', 'twitter.com')
-STREET = re.compile(r'\b\d{1,6}\s+(?:(?:North|South|East|West|N|S|E|W)\.?\s+)?[\w\x27\u2019-]+(?:\s+[\w\x27\u2019-]+){0,3}\s+(?:Street|St|Road|Rd|Avenue|Ave|Boulevard|Blvd|Drive|Dr|Lane|Ln|Highway|Hwy)\b', re.I)
+STREET = re.compile(r'(?<![\w-])\d{1,6}\s+(?:(?:North|South|East|West|N|S|E|W)\.?\s+)?(?!\d+\b)[\w\x27\u2019-]+(?:\s+(?!\d+\b)[\w\x27\u2019-]+){0,3}\s+(?:Street|St|Road|Rd|Avenue|Ave|Boulevard|Blvd|Drive|Dr|Lane|Ln|Highway|Hwy)\b', re.I)
 
 
 class AutomaticClient(shared.PublicClient):
@@ -61,6 +64,7 @@ class AutomaticClient(shared.PublicClient):
 def normalized(value):
     if not isinstance(value, str):
         return ''
+    value = ''.join(c for c in unicodedata.normalize('NFKD', value) if not unicodedata.combining(c))
     return re.sub(r'[^a-z0-9]+', ' ', value.casefold().replace('\u2019', "'")).strip()
 
 
@@ -72,8 +76,84 @@ def street_key(value):
 
 
 def owner_names(text):
-    return {m[1] for m in OWNER.finditer(text)
+    return {m[1] for pattern in (OWNER, OWNER_AFTER) for m in pattern.finditer(text)
             if not re.search(r'\b(?:former|previous|late|deceased|ex)\W*$', text[max(0,m.start()-25):m.start()], re.I)}
+
+
+def company_page(html):
+    """Visible company contact data includes its footer, never scripts or forms."""
+    soup = BeautifulSoup(html, 'html.parser')
+    for node in soup(['script', 'style', 'noscript', 'form']):
+        node.decompose()
+    return soup, ' '.join(soup.get_text(' ', strip=True).split())
+
+
+def company_addresses(pages, name):
+    """Use published postal addresses, not a mandatory SEO schema convention."""
+    found = {}; postal_codes = {}; structured = set()
+    def add(street, city, state, postal='', from_schema=False):
+        if street and city and re.fullmatch('[A-Z]{2}', state):
+            key = (street_key(street), normalized(city), state)
+            found[key] = (street_key(street), city, state)
+            postal_codes.setdefault(key, set())
+            if re.fullmatch(r'\d{5}(?:-\d{4})?', postal):
+                postal_codes[key].add(postal[:5])
+            if from_schema:
+                structured.add(key)
+    for _, html, visible in pages:
+        for node in schema_nodes(BeautifulSoup(html, 'html.parser')):
+            if normalized(node.get('name', node.get('legalName', ''))) != normalized(name):
+                continue
+            address = node.get('address')
+            if isinstance(address, dict):
+                add(*(str(address.get(k, '')) for k in ('streetAddress','addressLocality','addressRegion','postalCode')), from_schema=True)
+            elif isinstance(address, str):
+                m = re.fullmatch(r'(.+?)\s*\n\s*([A-Za-z .\x27-]+),\s*([A-Z]{2})\s+(\d{5}(?:-\d{4})?)', address)
+                if m:
+                    add(m[1], m[2], m[3], m[4], from_schema=True)
+        # A full street, city, state and ZIP must be contiguous. Never combine
+        # the article's street with a publisher's location or a different page.
+        pattern = '('+STREET.pattern+r')\.?[\s,]+([A-Z][A-Za-z .\x27-]{1,45}?),\s*([A-Z]{2})\s+(\d{5}(?:-\d{4})?)\b'
+        for m in re.finditer(pattern, visible):
+            add(m[1], m[2], m[3], m[4])
+    # Postal-city aliases (e.g. a suburb versus its mailing city) are equivalent
+    # only with the same full street, state AND ZIP on every observation.
+    if (len(structured) == 1 and len({(k[0], k[2]) for k in found}) == 1 and
+            all(postal_codes.values()) and len(set().union(*postal_codes.values())) == 1):
+        return {found[next(iter(structured))]}
+    return set(found.values())
+
+
+def address_agreement(street, text, city, headline, corroborated_phone):
+    published = {street_key(m[0]) for m in STREET.finditer(text)}
+    if street in published:
+        return 'full street address'
+    # Newspapers sometimes omit only the street TYPE. Do not discard a
+    # conflicting type, direction, number or extra street-name word.
+    words = street.split(); base = ' '.join(words[:-1])
+    if not corroborated_phone or len(words) < 3 or words[-1] not in ('rd','st','ave','blvd','dr','ln','hwy'):
+        return ''
+    if any(' '.join(p.split()[:-1]) == base for p in published):
+        return ''
+    directions = {'n':r'(?:N|North)\.?', 's':r'(?:S|South)\.?', 'e':r'(?:E|East)\.?', 'w':r'(?:W|West)\.?'}
+    pattern = r'\b'+r'\s+'.join(directions.get(w, re.escape(w)) for w in words[:-1])+r'(?=\s*[,);]|\s*$)'
+    place = re.search(r'\b(?:in|downtown)\s+'+re.escape(normalized(city))+r'\b', normalized(headline+' '+text))
+    return 'abbreviated street plus independently matching city and business phone' if place and re.search(pattern, text, re.I) else ''
+
+
+def published_routes(pages, host):
+    phones = set(); emails = set()
+    for _, html, text in pages:
+        soup, _ = company_page(html)
+        phones.update(owner.phone(m[0]) for m in PHONE.finditer(text))
+        emails.update(owner.email(m[0]) for m in re.finditer(r'[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}', text))
+        for a in soup.select('a[href]'):
+            href = a['href']
+            if href.lower().startswith('tel:'):
+                phones.add(owner.phone(href[4:]))
+            elif href.lower().startswith('mailto:'):
+                emails.add(owner.email(href[7:].split('?')[0]))
+    return phones-{''}, {e for e in emails if e and e.split('@')[1] == host}
 
 
 def schema_nodes(soup):
@@ -176,63 +256,64 @@ def automatic_row(source, item, html, today, deadline, company_factory=Automatic
     try:
         client.open(today)
         home = client.request(link); home_soup = BeautifulSoup(home, 'html.parser')
-        visible = page_text(home, 'body')
+        _, visible = company_page(home)
         brands = [t.get_text(' ', strip=True) for t in home_soup.select('title,h1')]
         nodes = list(schema_nodes(home_soup))
         brands += [str(n.get('name', n.get('legalName', ''))) for n in nodes if 'address' in n or n.get('@type')=='WebSite']
         if not any(normalized(name) in normalized(b) for b in brands):
             raise ValueError('company_identity_mismatch')
-        # Street agreement prevents same-name businesses in other states. A
-        # single first-party address supplies city/state, never publisher geography.
-        addresses = set()
-        for n in nodes:
-            if normalized(n.get('name', n.get('legalName', ''))) != normalized(name):
-                continue
-            address = n.get('address')
-            if isinstance(address, dict):
-                street, city, state = (str(address.get(k, '')) for k in ('streetAddress','addressLocality','addressRegion'))
-                if re.fullmatch('[A-Z]{2}', state) and city and street:
-                    addresses.add((street_key(street), city, state))
-            elif isinstance(address, str):
-                m = re.fullmatch(r'(.+?)\s*\n\s*([A-Za-z .\x27-]+),\s*([A-Z]{2})\s+\d{5}(?:-\d{4})?', address)
-                if m:
-                    addresses.add((street_key(m[1]), m[2], m[3]))
-        article_streets = {street_key(m[0]) for m in STREET.finditer(text)}
-        if len(addresses) != 1 or next(iter(addresses))[0] not in article_streets:
-            raise ValueError('business_address_missing_or_mismatched')
-        street, city, state = next(iter(addresses))
-        if state not in 'AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY'.split():
-            raise ValueError('business_state_not_supported')
-        if normalized(city) not in normalized(text) or normalized(city) not in normalized(visible):
-            raise ValueError('business_city_mismatch')
         pages = [(link, home, visible)]
-        for a in home_soup.select('a[href]'):
+        links = sorted(home_soup.select('a[href]'), key=lambda a: 0 if re.search('contact', a.get_text(' ', strip=True), re.I) else 1)
+        for a in links:
             if len(pages) >= 4 or time.monotonic() >= client.deadline-5:
                 break
             url = urljoin(link, a['href']).split('#')[0]
             if (url not in {p[0] for p in pages} and
-                    re.fullmatch(r'(?:about(?: us)?|our (?:team|story)|team|contact(?: us)?)', a.get_text(' ', strip=True), re.I) and client.allowed_host(url)):
-                page = client.request(url); pages.append((url, page, page_text(page, 'body')))
-        attributed = [(url, text) for url, _, text in pages if person_name in owner_names(text)]
-        if not attributed:
-            raise ValueError('owner_not_confirmed_on_business_site')
-        phones = {owner.phone(m[0]) for _, _, text in pages for m in PHONE.finditer(text)} - {''}
+                    re.fullmatch(r'(?:about(?: us)?|our (?:team|story|mission)|meet (?:the )?(?:team|owners?)|team|contact(?: us)?|visit(?: us)?)', a.get_text(' ', strip=True), re.I) and client.allowed_host(url)):
+                page = client.request(url); pages.append((url, page, company_page(page)[1]))
+        host = urlsplit(link).hostname.removeprefix('www.')
+        phones, emails = published_routes(pages, host)
         article_phones = {owner.phone(m[0]) for m in PHONE.finditer(text)} - {''}
         if len(phones) != 1 or (article_phones and not phones <= article_phones):
             raise ValueError('phone_missing_ambiguous_or_conflicting')
-        emails = {owner.email(m[0]) for _, _, text in pages for m in re.finditer(r'[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}', text)} - {''}
-        host = urlsplit(link).hostname.removeprefix('www.')
-        emails = {e for e in emails if e.split('@')[1] == host}
+        addresses = company_addresses(pages, name)
+        if len(addresses) != 1:
+            raise ValueError('business_address_missing_or_mismatched')
+        street, city, state = next(iter(addresses))
+        agreement = address_agreement(street, text, city, headline, phones == article_phones)
+        if not agreement:
+            raise ValueError('business_address_missing_or_mismatched')
+        if state not in 'AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY'.split():
+            raise ValueError('business_state_not_supported')
+        if normalized(city) not in normalized(text) or not any(normalized(city) in normalized(p[2]) for p in pages):
+            raise ValueError('business_city_mismatch')
+        attributed = [(url, text) for url, _, text in pages if person_name in owner_names(text)]
+        scope = 'Published BUSINESS phone/inbox for the independently matched owner; not a personal direct line.'
+        owner_url = attributed[0][0] if attributed else item['url']
+        if not attributed:
+            site_owners = set().union(*(owner_names(p[2]) for p in pages))
+            former_pattern = (r'\b(?:former|previous|late|deceased)\s+owner\s+'+re.escape(person_name)+
+                              '|'+re.escape(person_name)+r',\s*(?:the\s+)?(?:former|previous|late|deceased)\s+owner\b')
+            former = any(re.search(former_pattern, p[2], re.I) for p in pages)
+            bound_owner = any(person_name in owner_names(p.get_text(' ', strip=True)) and
+                              normalized(name) in normalized(p.get_text(' ', strip=True)) for p in body.select('p'))
+            # Some business sites omit biographies. A current report can name
+            # the owner only when it binds them to THIS company, and its phone,
+            # street and city independently agree with the company's own site.
+            if site_owners or former or not bound_owner or phones != article_phones:
+                raise ValueError('owner_not_confirmed_on_business_site_or_corroborated_report')
+            scope = 'Owner named in current exit report; BUSINESS phone/inbox independently matched on company site. Not a personal direct line.'
         # Multiple inboxes do not invalidate an independently verified phone.
         email = next(iter(emails)) if len(emails)==1 else ''
         case = dict(source=source['id'], name=name, city=city, state=state, event_date=when,
                     exit_type='retirement' if re.search('retir', headline, re.I) else 'business closure',
                     reference=item['url'], contact={'asset_url': shared.canonical(link)},
                     equipment_basis='Equipment-bearing business category documented in exit report; inventory and availability unconfirmed',
-                    qualification='Automatically matched article, business identity, street/city, named owner and published business contact. '
+                    qualification='Automatically matched article, business identity, '+agreement+', named owner and published business contact. '
                                   'Missing event year resolved only within the publication window. No valuation or auction assignment inferred.')
-        person = dict(name=person_name, phone=next(iter(phones)), email=email, url=link, owner_url=attributed[0][0],
-                      scope='Published BUSINESS phone/inbox for the independently matched owner; not a personal direct line.',
+        contact_pages = '; '.join(p[0] for p in pages if next(iter(phones)) in published_routes([p], host)[0])
+        person = dict(name=person_name, phone=next(iter(phones)), email=email, url=contact_pages or link, owner_url=owner_url,
+                      scope=scope,
                       sha256=digest(''.join(p[1] for p in pages)))
         return row(case, person, item.get('first_seen', today), today, digest(text))
     finally:
@@ -393,11 +474,11 @@ def source_run(source, cases, old, today, deadline, client_factory, company_fact
         for item in candidates:
             # Revalidate accepted rows daily; retry evidence failures on the next
             # day without an operator action. Overflow resumes on cron retries.
-            if item.get('attempted_on') == today:
+            if item.get('attempted_on') == today and item.get('attempted_revision') == MATCH_REVISION:
                 continue
             if report['automatic_attempted'] >= 4 or time.monotonic() >= deadline-20:
                 pending += 1; continue
-            item['attempted_on'] = today; report['automatic_attempted'] += 1
+            item.update(attempted_on=today, attempted_revision=MATCH_REVISION); report['automatic_attempted'] += 1
             try:
                 html = client.request(item['url'])
                 record = automatic_row(source, item, html, today, deadline, company_factory)

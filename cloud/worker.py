@@ -21,7 +21,7 @@ import liquidation_discovery as liquidation
 MAILBOX = 'patarmour2003@gmail.com'
 CSV_NAME = re.compile(r'falco-assets-\d{4}-\d{2}-\d{2}\.csv', re.I)
 MAX_ATTACHMENT = 4 * 1024 * 1024
-LIQUIDATION_REVISION = 6
+LIQUIDATION_REVISION = 7
 
 
 def collector_jobs():

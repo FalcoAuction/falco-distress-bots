@@ -338,19 +338,19 @@ def collect(state, warn_rows, today, source_config, registry=None, client_factor
     for candidate in fresh:
         old = queue.get(candidate['key'], {})
         candidate.update(first_seen=old.get('first_seen', today), last_seen=today,
-                         attempted_on=old.get('attempted_on', ''), contacts=[])
+                         attempted_on=old.get('attempted_on', ''), attempted_revision=old.get('attempted_revision'), contacts=[])
         profile = profiles.get(closures.name_key(candidate['name']))
         reason = candidate.get('gate')
         if not reason:
             reason = blocked.get(closures.name_key(candidate['name']), '')
         if not reason and not profile:
-            if old.get('attempted_on') == today:
+            if old.get('attempted_on') == today and old.get('attempted_revision') == exits.MATCH_REVISION:
                 candidate.update(status=old.get('status', 'automatic_retry'),
                                  hold_detail=old.get('hold_detail', ''))
             elif report['automatic_legacy_attempted'] >= 4 or time.monotonic() >= deadline-45:
                 candidate['status'] = 'automatic_pending'; remaining += 1
             else:
-                candidate['attempted_on'] = today; report['automatic_legacy_attempted'] += 1
+                candidate.update(attempted_on=today, attempted_revision=exits.MATCH_REVISION); report['automatic_legacy_attempted'] += 1
                 try:
                     record = automatic_report(candidate, registry.get('business_exits', {}).get('sources', []),
                                               today, deadline, client_factory)
