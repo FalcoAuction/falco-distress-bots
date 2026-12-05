@@ -23,9 +23,81 @@ AUTO_HOME = '''<html><head><title>Example Repair Shop</title>
 <script type="application/ld+json">{"@type":"LocalBusiness","name":"Example Repair Shop",
 "address":{"streetAddress":"123 Main Street","addressLocality":"Akron","addressRegion":"OH"}}</script></head>
 <body><h1>Example Repair Shop</h1><p>Akron. Owner Jane Smith welcomes you. 330-555-0101 info@shop.example</p></body></html>'''
+PLAIN_ARTICLE = AUTO_ARTICLE.replace('123 Main Street in Akron', '(123 N. Main), in Akron').replace(
+    'equipment will be sold.', 'equipment will be sold. Call 330-555-0101.')
+PLAIN_HOME = '''<html><head><title>Example Repair Shop</title></head><body>
+<h1>Example Repair Shop</h1><p>123 North Main Road, Akron, OH 44301</p>
+<a href="/our-story">Our Story</a><a href="/our-mission">Our Mission</a><a href="/visit">Visit</a>
+<a href="/contact-us.html">Contact Us</a></body></html>'''
+PLAIN_CONTACT = '''<html><body><h1>Contact Example Repair Shop</h1><p>123 N. Main Rd. Akron, OH 44301</p>
+<a href="tel:3305550101">Call us</a><a href="mailto:info@shop.example?subject=Inquiry">Email us</a></body></html>'''
 
 
 class AutomaticQualificationTests(unittest.TestCase):
+    def plain_qualify(self, article=PLAIN_ARTICLE, contact=PLAIN_CONTACT, home=PLAIN_HOME):
+        client = MagicMock()
+        client.request.side_effect = lambda url: contact if 'contact-us' in url else home
+        return exits.automatic_row(SOURCE, {'url':'https://news.example/new'}, article,
+                                   '2026-12-04', time.monotonic()+100, lambda p: client)
+
+    def test_visible_postal_address_and_linked_contact_page_qualify_reported_owner(self):
+        row = self.plain_qualify()
+        self.assertEqual(row['seller_name'], 'Jane Smith')
+        self.assertEqual(row['seller_phone'], '+13305550101')
+        self.assertEqual(row['seller_email'], 'info@shop.example')
+        self.assertEqual(row['location_city'], 'Akron')
+        self.assertIn('/contact-us.html', row['contact_source'])
+        self.assertIn('Owner named in current exit report', row['contact_source'])
+        self.assertIn('abbreviated street', row['notes'])
+
+    def test_short_address_needs_independent_city_and_matching_article_phone(self):
+        for article in (PLAIN_ARTICLE.replace('330-555-0101','330-555-0199'),
+                        PLAIN_ARTICLE.replace('Call 330-555-0101.', ''),
+                        PLAIN_ARTICLE.replace('in Akron', 'in Columbus'),
+                        PLAIN_ARTICLE.replace('123 N. Main', '124 N. Main'),
+                        PLAIN_ARTICLE.replace('123 N. Main', '123 S. Main'),
+                        PLAIN_ARTICLE.replace('123 N. Main', '123 N. Main Street'),
+                        PLAIN_ARTICLE.replace('123 N. Main', '123 N. Main Industrial')):
+            with self.subTest(article=article), self.assertRaises(ValueError):
+                self.plain_qualify(article=article)
+
+    def test_reported_owner_must_be_bound_to_business_and_not_contradicted(self):
+        article = PLAIN_ARTICLE.replace('Owner Jane Smith', '</p><p>Other Company owner Jane Smith')
+        with self.assertRaisesRegex(ValueError, 'owner_not_confirmed'):
+            self.plain_qualify(article=article)
+        for evidence in ('Owner John Smith', 'Former owner Jane Smith', 'Jane Smith, former owner'):
+            with self.subTest(evidence=evidence), self.assertRaisesRegex(ValueError, 'owner_not_confirmed'):
+                self.plain_qualify(contact=PLAIN_CONTACT.replace('</body>', '<p>'+evidence+'</p></body>'))
+
+    def test_multiple_real_addresses_are_not_collapsed_to_force_match(self):
+        contact = PLAIN_CONTACT.replace('</body>', '<p>456 South Main Road, Akron, OH 44301</p></body>')
+        with self.assertRaisesRegex(ValueError, 'address'):
+            self.plain_qualify(contact=contact)
+
+    def test_mailing_city_alias_requires_identical_street_state_and_zip(self):
+        home = AUTO_HOME.replace('"addressRegion":"OH"', '"addressRegion":"OH","postalCode":"44301"')
+        home = home.replace('</body>', '<p>123 Main Street, Mailing City, OH 44301</p></body>')
+        self.assertEqual(self.qualify(home=home)['location_city'], 'Akron')
+        with self.assertRaisesRegex(ValueError, 'address'):
+            self.qualify(home=home.replace('Mailing City, OH 44301', 'Mailing City, OH 99999'))
+
+    def test_phone_digits_before_address_are_not_part_of_street(self):
+        home = PLAIN_HOME.replace('123 North Main Road', '330-555-9912 Location 123 North Main Road')
+        addresses = exits.company_addresses([('url', home, exits.company_page(home)[1])], 'Example Repair Shop')
+        self.assertEqual(addresses, {('123 n main rd', 'Akron', 'OH')})
+
+    def test_scripts_forms_and_foreign_email_links_are_not_contact_evidence(self):
+        contact = PLAIN_CONTACT.replace('info@shop.example', 'designer@agency.example')
+        contact = contact.replace('</body>', '<script>hidden@shop.example 330-555-0199</script><form>330-555-0188</form></body>')
+        row = self.plain_qualify(contact=contact)
+        self.assertEqual(row['seller_email'], '')
+        self.assertEqual(row['seller_phone'], '+13305550101')
+
+    def test_cafe_accents_and_owner_after_name_are_normalized_without_fuzzy_identity(self):
+        self.assertEqual(exits.normalized('The Bakery Caf\u00e9'), exits.normalized('The Bakery Cafe'))
+        row = self.qualify(home=AUTO_HOME.replace('Owner Jane Smith', 'Jane Smith, owner'))
+        self.assertEqual(row['seller_name'], 'Jane Smith')
+
     def qualify(self, article=AUTO_ARTICLE, home=AUTO_HOME):
         factory = MagicMock(); factory.return_value.request.return_value = home
         return exits.automatic_row(SOURCE, {'url':'https://news.example/new'}, article,
@@ -136,6 +208,10 @@ class AutomaticQualificationTests(unittest.TestCase):
         self.assertEqual(rows[0]['first_seen_date'], '2026-12-04')
         _, rows, report = exits.source_run(source, [], state, '2026-12-05', time.monotonic()+100, factory, company)
         self.assertEqual(rows, []); self.assertEqual(report['automatic_attempted'], 0)
+        for item in state['queue'].values():
+            item['attempted_revision'] = exits.MATCH_REVISION-1
+        _, rows, report = exits.source_run(source, [], state, '2026-12-05', time.monotonic()+100, factory, company)
+        self.assertEqual(len(rows), 1); self.assertEqual(report['automatic_attempted'], 1)
 
 
 class BusinessExitTests(unittest.TestCase):
