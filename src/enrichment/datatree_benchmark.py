@@ -184,12 +184,16 @@ def _owner_tokens(value):
     return set(re.findall(r"[A-Z0-9]{3,}", str(value or "").upper())) - OWNER_NOISE
 
 
-def format_variant(row, response):
-    """Address hit accepted only as the same parcel printed in another format.
+def format_variant(row, response, need_owner=True):
+    """A hit accepted only as the same parcel printed in another format.
 
-    Requires one Ready report in the stored county, a shared owner name token, and a
-    vendor parcel number that is the stored one with leading or trailing characters
-    dropped or added. A different parcel number is never accepted.
+    Requires one Ready report in the stored county and a vendor parcel number (primary
+    or alternate) that equals the stored one or sits inside it, or the reverse, once
+    spacing and punctuation are removed: counties pad parcels with a county prefix, a
+    zero suffix or a tax year, and the vendor often keeps the county's number only as
+    the alternate. A different parcel number is never accepted. An address hit must
+    also share an owner name token; a hit on our own parcel search need not, because
+    the lead's named decision-maker is not always the owner of record.
     """
     detail = _detail(response)
     location = _obj(detail.get("LocationInformation"))
@@ -201,31 +205,44 @@ def format_variant(row, response):
     situs = _obj(_obj(detail.get("SubjectProperty")).get("SitusAddress"))
     theirs = {parcel_key(v) for v in (location.get("APN"), location.get("AlternateAPN"),
                                       situs.get("APN"))}
-    same = any(len(t) >= 6 and len(ours) >= 6 and t != ours and
-               (ours.startswith(t) or ours.endswith(t) or t.startswith(ours) or t.endswith(ours))
-               for t in theirs)
+    same = any(len(t) >= 7 and len(ours) >= 7 and (t in ours or ours in t) for t in theirs)
     owners = _owner_tokens(_obj(detail.get("OwnerInformation")).get("OwnerNames"))
-    if county != row["county_fips"] or not same or not owners & _owner_tokens(row["expected_owner"]):
+    if county != row["county_fips"] or not same:
+        return None
+    if need_owner and not owners & _owner_tokens(row["expected_owner"]):
         return None
     return _property_id(detail)
+
+
+def disallowed(response):
+    """Products the vendor refused because the trial's order allotment is used up."""
+    return sorted(r.get("ReportName") for r in _obj(response).get("Reports") or []
+                  if isinstance(r, dict) and r.get("ReportStatus") == "Disallowed")
 
 
 def walk(row, fetch, skip=()):
     """Every request for one lead, in order. fetch(path, body, label) returns a response
     or None when it has none; both the live run and the offline scorer drive this."""
-    found = {"identity": "not_requested", "property_id": None, "detail": {}}
+    found = {"identity": "not_requested", "property_id": None, "detail": {}, "capped": []}
     first = fetch(REPORT_PATH, report_request(row), PRODUCT)
     if first is None:
         return found
+    if disallowed(first):
+        # Never tested, so not a miss; and an address lookup would be refused too.
+        found.update(identity="order_cap", capped=disallowed(first))
+        return found
     if assess(row, first).get("parcel_match"):
         found.update(identity="exact_parcel", detail=_detail(first))
-    elif format_variant(row, first):
+    elif format_variant(row, first, need_owner=False):
         # The parcel search found it, printed with different padding (Davidson does this).
         found.update(identity="parcel_format_variant", detail=_detail(first))
     else:
         found["identity"] = "no_match" if _obj(first).get("NoMatch") else assess(row, first)["status"]
         body = address_request(row)
         second = fetch(REPORT_PATH, body, "address") if body else None
+        if disallowed(second):
+            found.update(identity="order_cap", capped=disallowed(second))
+            return found
         if second is not None and format_variant(row, second):
             found.update(identity="parcel_format_variant", detail=_detail(second))
     found["property_id"] = _property_id(found["detail"])
@@ -234,6 +251,7 @@ def walk(row, fetch, skip=()):
     for label, (path, body) in follow_up_requests(row, found["property_id"]).items():
         if label not in skip:
             found[label] = fetch(path, body, label)
+            found["capped"] += disallowed(found[label])
     return found
 
 
@@ -282,7 +300,7 @@ class BenchmarkClient(UatClient):
     def run_lead(self, row):
         if row not in self.cohort:
             raise PilotBlocked("Property is outside the benchmark cohort")
-        return walk(row, self.order, self.SKIP)["identity"]
+        return walk(row, self.order, self.SKIP)
 
     def usage(self):
         return dict(self.db.execute("SELECT status, count(*) FROM requests GROUP BY status"))
@@ -292,8 +310,9 @@ def run(client, batch=DEFAULT_BATCH):
     """Fill the ledger for at most `batch` leads not yet started, then stop.
 
     Leads already in the ledger replay without network. Nothing is ever retried. A
-    refusal (auth, quota, transport) stops the run at once, so an unknown trial order
-    cap costs at most one refused request; vendor server errors stop it on the third.
+    refusal (auth, quota, transport) stops the run at once, and so does the vendor
+    reporting its order allotment used up on a new request; vendor server errors stop
+    it on the third.
     """
     outcomes, fresh, server_errors = {}, 0, 0
     for row in client.cohort:
@@ -302,7 +321,13 @@ def run(client, batch=DEFAULT_BATCH):
                 break
             fresh += 1
         try:
-            outcomes[row["id"]] = client.run_lead(row)
+            before = client.usage().get("complete", 0)
+            found = client.run_lead(row)
+            outcomes[row["id"]] = found["identity"]
+            if found["capped"] and client.usage().get("complete", 0) > before:
+                outcomes[row["id"]] += " (order allotment reached: " + ", ".join(
+                    sorted(set(found["capped"]))) + ")"
+                break
         except PilotBlocked as exc:
             outcomes[row["id"]] = "blocked: " + str(exc)
             if str(exc).startswith(SERVER_ERROR):
@@ -330,6 +355,7 @@ def score_lead(row, lookup):
         return None
     filled = dict.fromkeys(FIELDS, False)
     result = {"identity": found["identity"], "filled": filled, "statuses": {},
+              "tested": found["identity"] != "order_cap", "capped": sorted(set(found["capped"])),
               "documents_checked": found.get("documents") is not None}
     if found["property_id"] is None:
         return result
@@ -387,7 +413,9 @@ def scorecard(cohort, lookup):
                             "datatree_only": sum(v and not o for v, o in zip(vendor, ours)),
                             "ours_only": sum(o and not v for v, o in zip(vendor, ours)),
                             "neither": sum(not v and not o for v, o in zip(vendor, ours))}
-        return {"leads": len(group), "fields": table,
+        return {"leads": len(group), "tested": sum(lead["tested"] for lead in group),
+                "matched": sum(lead["filled"]["parcel_match"] for lead in group),
+                "fields": table,
                 "documents_checked": sum(lead["documents_checked"] for lead in group),
                 "identity": dict(collections.Counter(lead["identity"] for lead in group))}
 
@@ -399,7 +427,9 @@ def scorecard(cohort, lookup):
             "delete_by": DELETE_BY, "cohort": len(cohort), "scored": len(leads),
             "note": "Filled means the product returned a value, not that the value is "
                     "verified, current or tied to the present owner. Document images are "
-                    "counted as available or not; none are downloaded.",
+                    "counted as available or not; none are downloaded. Leads marked "
+                    "order_cap were refused by the trial's order allotment and are not "
+                    "tested: read fill against tested or matched, never against leads.",
             "overall": tally(leads), "by_county": split("county"), "by_lane": split("lane"),
             "leads": leads}
 
@@ -488,9 +518,9 @@ def main():
         finally:
             client.close()
         print(canonical({"outcomes": collections.Counter(
-            o.split(":")[0] for o in outcomes.values()), "leads_touched": len(outcomes),
+            o.split(":")[0].split(" (")[0] for o in outcomes.values()), "leads_touched": len(outcomes),
             "cohort": len(cohort), "ledger_requests": usage}))
-        for outcome in sorted({o for o in outcomes.values() if o.startswith("blocked")}):
+        for outcome in sorted({o for o in outcomes.values() if o.startswith("blocked") or "(" in o}):
             print(outcome)
     card = write_scorecard(cohort, args.output)
     print(canonical({"scored": card["scored"], "cohort": card["cohort"],

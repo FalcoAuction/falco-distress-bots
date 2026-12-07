@@ -198,12 +198,36 @@ class RunTests(unittest.TestCase):
         ok = detail(dict(row, apn="081101  0001"))
         self.assertEqual(format_variant(row, ok), 555)
         self.assertIsNone(format_variant(row, detail(dict(row, apn="D0-242N-E0-0083"))))
-        self.assertIsNone(format_variant(row, detail(row)))  # identical is the exact path's job
+        self.assertIsNone(format_variant(dict(row, apn="043009"), detail(dict(row, apn="04-3009-0-0085"))))
         other_owner = detail(dict(row, apn="081101  0001"))
         other_owner["Reports"][0]["Data"]["OwnerInformation"]["OwnerNames"] = "SOMEONE ELSE LLC"
         self.assertIsNone(format_variant(row, other_owner))
+        self.assertEqual(format_variant(row, other_owner, need_owner=False), 555)
         self.assertIsNone(format_variant(row, detail(dict(row, apn="081101  0001", county_fips="47157"))))
         self.assertIsNone(format_variant(row, {"LitePropertyList": [{}], "Reports": None}))
+
+    def test_county_padding_and_alternate_parcel_numbers_are_the_same_parcel(self):
+        wilson = dict(self.cohort[0], apn="095 099L D 02300 000 2027")
+        self.assertEqual(format_variant(wilson, detail(dict(wilson, apn="099L-D-023.00"))), 555)
+        rutherford = dict(self.cohort[0], apn="071H-D-015.18-000")
+        hit = detail(dict(rutherford, apn="R0123831"))
+        self.assertIsNone(format_variant(rutherford, hit))
+        hit["Reports"][0]["Data"]["LocationInformation"]["AlternateAPN"] = "071H-D-015.18-000"
+        self.assertEqual(format_variant(rutherford, hit), 555)
+
+    def test_order_allotment_is_not_a_miss_and_stops_new_requests(self):
+        first, second = self.cohort[0], self.cohort[1]
+        refused = {"Reports": [{"ReportName": PRODUCT, "ReportStatus": "Disallowed",
+                                "Message": "You have reached your maximum allotment"}]}
+        self.session.post.side_effect = [response(refused)]
+        outcomes = run(self.client, 3)
+        self.assertEqual(list(outcomes), [first["id"]])
+        self.assertTrue(outcomes[first["id"]].startswith("order_cap (order allotment reached"))
+        self.assertEqual(self.session.post.call_count, 1)
+        self.session.post.side_effect = self.full(second)
+        self.assertEqual(run(self.client, 1), {first["id"]: "order_cap", second["id"]: "exact_parcel"})
+        card = write_scorecard(self.cohort, self.temp.name)["overall"]
+        self.assertEqual((card["leads"], card["tested"], card["matched"]), (2, 1, 1))
 
     def test_address_lookup_needs_a_full_tennessee_street_address(self):
         row = self.cohort[0]
