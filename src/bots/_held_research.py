@@ -5,7 +5,7 @@ import hashlib
 import json
 from datetime import date
 
-VERSION = 3
+VERSION = 4
 VOLATILE = {"reviewed_at", "checked_at", "fetched_at", "updated_at", "last_seen_at", "run_at",
             "last_seen", "last_seen_on", "last_seen_date", "last_attempt_at"}
 
