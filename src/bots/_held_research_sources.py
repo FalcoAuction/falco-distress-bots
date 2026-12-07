@@ -15,6 +15,7 @@ import requests
 from ._base import FALCO_USER_AGENT
 from ._cre_review import HAMILTON_TRUSTEE_URL, HAMILTON_ASSESSOR_URL
 from ._hamilton_tax_sale import list_url, info_url
+from . import _signer_lookup
 
 
 class SourceUnavailable(RuntimeError):
@@ -56,6 +57,7 @@ class FreeCountySources:
         self.sleep, self.clock = sleep, clock
         self.cache, self.receipts, self.robots, self.last = {}, [], {}, {}
         self.failed = set()
+        self.clerk_cache = {}
 
     def _get(self, url):
         # Redirects never follow to an unreviewed host/path. Limit decompressed bytes.
@@ -126,3 +128,68 @@ class FreeCountySources:
         self.receipts.append({"url": url, "checked_at": datetime.now(timezone.utc).isoformat(),
                               "status": response.status_code, "sha256": hashlib.sha256(response.content).hexdigest(),
                               "document_date": response.headers.get("Last-Modified"), "bytes": len(response.content)})
+
+    def clerk(self, entity):
+        """The existing official company search, with no redirects or URL input.
+
+        Cache by entity, including empty results. Access failures stop this host
+        for the batch; they never become a cached 'no owner' answer.
+        """
+        query = _signer_lookup.clerk_query(entity)
+        if not query:
+            return None
+        if query in self.clerk_cache:
+            return self.clerk_cache[query]
+        url = _signer_lookup.CLERK_URL
+        host = urlsplit(url).netloc
+        if host in self.failed:
+            raise SourceUnavailable("source_cooldown_this_run")
+        try:
+            if host not in self.robots:
+                response = self._get(_signer_lookup.CLERK_ROBOTS)
+                self._receipt(_signer_lookup.CLERK_ROBOTS, response)
+                self.last[host] = self.clock()
+                if response.status_code not in (200, 404):
+                    raise SourceUnavailable("robots_unavailable")
+                if response.status_code == 200 and any(x in response.content[:8192].lower()
+                        for x in (b"<html", b"<!doctype html", b"captcha", b"access denied", b"just a moment")):
+                    raise SourceUnavailable("robots_access_challenge")
+                parser = RobotFileParser()
+                parser.parse(response.text.splitlines() if response.status_code == 200 else [])
+                self.robots[host] = parser
+            parser = self.robots[host]
+            if not parser.can_fetch(FALCO_USER_AGENT, url):
+                raise SourceUnavailable("robots_disallowed")
+            gap = max(_signer_lookup.REQUEST_GAP, parser.crawl_delay(FALCO_USER_AGENT) or parser.crawl_delay("*") or 0)
+            rate = parser.request_rate(FALCO_USER_AGENT) or parser.request_rate("*")
+            if rate and rate.requests > 0:
+                gap = max(gap, rate.seconds / rate.requests)
+            self.sleep(max(0, gap - (self.clock() - self.last.get(host, 0))))
+            response = self.session.post(url, data=_signer_lookup.clerk_form(query),
+                headers={"User-Agent": FALCO_USER_AGENT}, timeout=(10, 30), allow_redirects=False, stream=True)
+            try:
+                chunks, size = [], 0
+                for chunk in response.iter_content(65536):
+                    size += len(chunk)
+                    if size > 2 * 1024 * 1024:
+                        raise SourceUnavailable("source_size_limit")
+                    chunks.append(chunk)
+                response._content = b"".join(chunks)
+                response._content_consumed = True
+            finally:
+                response.close()
+                self.last[host] = self.clock()
+            self._receipt(url, response)
+            self.receipts[-1]["query_sha256"] = hashlib.sha256(query.encode()).hexdigest()
+            if response.status_code != 200:
+                raise SourceUnavailable(f"http_{response.status_code}")
+            if any(x in response.content.lower() for x in (b"captcha", b"access denied", b"just a moment")):
+                raise SourceUnavailable("access_challenge")
+            # Keep the actual public result in the immutable attempt; not only a hash.
+            self.clerk_cache[query] = response.text
+            return response.text
+        except (requests.RequestException, SourceUnavailable) as exc:
+            self.failed.add(host)
+            self.receipts.append({"url": url, "checked_at": datetime.now(timezone.utc).isoformat(),
+                                  "result": str(exc) if isinstance(exc, SourceUnavailable) else type(exc).__name__})
+            raise SourceUnavailable("source_unavailable") from None

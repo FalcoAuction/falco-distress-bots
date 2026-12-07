@@ -20,6 +20,9 @@ from dateutil.tz import gettz
 from ._base import _supabase
 from ._held_research import eligible, fingerprint, next_question, task, digest, card_for, stable
 from ._held_research_sources import FreeCountySources, SourceUnavailable
+from ._held_research_followups import followups
+from ._held_research_parcels import CachedParcels
+from . import _signer_lookup, _entity_signer
 from ._cre_review import HAMILTON_TRUSTEE_URL, HAMILTON_ASSESSOR_URL
 from ._pilot_review import merge_review
 from .cre_review_bot import CreReviewBot, plan_rows
@@ -75,6 +78,47 @@ class Researcher:
         self.land_identities = {tuple(t["identity"]) for r in rows if card_for(r).get("lane") == "land"
                                 for t in [tract(r)] if t}
         self.land_events = None
+        self.signer_cache = {}
+        self.parcel_cache = CachedParcels(today)
+
+    def company_lookup(self, row):
+        """Read one permitted county business source; never call a contact API.
+
+        Durable previous answers (including no matches) are reused for 180 days.
+        A license gives a person worth asking, never current authority to sell.
+        """
+        if str(row.get("county") or "").strip().lower() != "hamilton":
+            return None
+        entity = row.get("owner_name_records") or row.get("full_name")
+        if not _entity_signer.is_company_name(entity):
+            return None
+        key = _entity_signer.entity_key(entity)
+        if key in self.signer_cache:
+            return self.signer_cache[key]
+        raw = row.get("raw_payload") or {}
+        stored = (raw.get("signer_lookup") or {}).get(_signer_lookup.CLERK_KEY)
+        if not _signer_lookup.is_fresh(stored, entity, self.today):
+            previous = (self.client.table("held_research_attempts").select("result")
+                        .eq("lead_id", row["id"]).order("id", desc=True).limit(5).execute().data or [])
+            for attempt in previous:
+                for check in (attempt.get("result") or {}).get("free_source_checks", []):
+                    candidate = check.get("record")
+                    if check.get("source") == _signer_lookup.CLERK_KEY and _signer_lookup.is_fresh(candidate, entity, self.today):
+                        stored = candidate
+                        break
+                if _signer_lookup.is_fresh(stored, entity, self.today):
+                    break
+        reused = _signer_lookup.is_fresh(stored, entity, self.today)
+        if not reused:
+            html = self.sources.clerk(entity)
+            stored = _signer_lookup.clerk_result(entity, _signer_lookup.clerk_query(entity), html, self.today)
+            if stored is None:
+                raise SourceUnavailable("clerk_result_unreadable")
+        result = {"source": _signer_lookup.CLERK_KEY, "facts": ["signing_authority", "public_contact"],
+                  "status": "cached" if reused else "read", "record": stored,
+                  "limitation": "Named business contacts only; no signing authority or owner phone inferred."}
+        self.signer_cache[key] = result
+        return result
 
     def events_for(self, row):
         land = tract(row)
@@ -89,7 +133,7 @@ class Researcher:
     def source_version(self, row):
         # A changed county file reopens parked tasks; an unchanged file does not.
         if row.get("bot_source") != "hamilton_tax_delinquent" or card_for(row).get("lane") not in {"cre", "land"}:
-            return ""
+            return self.parcel_cache.version(row)
         if "hamilton" not in self.versions:
             hashes = []
             for url in sorted(self.sources.allowed):
@@ -111,6 +155,48 @@ class Researcher:
         return version
 
     def research(self, row):
+        original = row
+        row = copy.deepcopy(row)
+        checks, errors = [], []
+        if eligible(row):
+            parcel = self.parcel_cache.lookup(row)
+            checks.append({"source": "comptroller_county_cache", "facts": ["parcel_owner", "value"], **parcel})
+            # Evidence only: never silently overwrite a county owner or value.
+            # Existing qualification reads the record already on the row; the
+            # new exact-parcel result is retained for the subsequent verifier.
+            try:
+                found = self.company_lookup(row)
+                if found:
+                    checks.append(found)
+                    row.setdefault("raw_payload", {}).setdefault("signer_lookup", {})[_signer_lookup.CLERK_KEY] = found["record"]
+            except SourceUnavailable:
+                errors.append("company_source_unavailable")
+        result = self._research(row)
+        result["before"] = card_for(original)
+        if result.get("facts") and original.get("bot_source") == "hamilton_tax_delinquent":
+            checks.append({"source": "hamilton_county_files", "status": "read",
+                           "facts": ["parcel_owner", "tax_balance", "event_outcome", "value"],
+                           "record": result["facts"], "receipts": result.get("evidence", [])})
+        # Existing free pipeline collectors retain instruments, tax details and
+        # public contacts. Expose their coverage instead of treating a column
+        # (especially mortgage_balance) as current debt or a verified contact.
+        raw = original.get("raw_payload") or {}
+        for key, facts in (("shelby_chain", ["recorded_debt", "event_outcome"]),
+                           ("public_contact_candidates", ["public_contact"]),
+                           ("trustee_detail", ["tax_balance"])):
+            if raw.get(key):
+                checks.append({"source": key, "status": "stored_only", "facts": facts,
+                               "record": raw[key], "limitation": "Not refreshed by this attempt; exact asset and date still require verification."})
+        result["free_source_checks"] = checks
+        result["followups"] = followups(original, self.today, after=result.get("after"), checks=checks)
+        if errors:
+            result["source_gaps"] = errors
+            # Retain independently obtained county evidence, but retry the failed
+            # company check instead of parking a transient refusal as a no-match.
+            result["status"] = "retry"
+        return result
+
+    def _research(self, row):
         card = card_for(row)
         result = {"lead_id": row["id"], "lane": card.get("lane"), "before": card,
                   "next_question": next_question(row), "evidence": [], "patch": {},
@@ -124,6 +210,17 @@ class Researcher:
                     "evidence": [{"kind": "stored_evidence_only", "source_url": row.get("source_url"),
                                   "note": "Requalified stored asset evidence. No new inventory, authority or seller availability proof obtained."}]}
         if row.get("bot_source") != "hamilton_tax_delinquent" or card.get("lane") not in {"cre", "land"}:
+            if card.get("lane") == "cre" and row.get("bot_source") in {"nashville_ledger", "memphis_daily_news", "mackie_wolf_trustee", "brock_scott_trustee"}:
+                # Pure reviewer only. Stopped publications remain historical;
+                # this does not fetch them or turn a passed date into a sale.
+                plans = plan_rows([row], lambda _: None, self.today)
+                found = next((p for p in plans if p["id"] == row["id"]), None)
+                if found:
+                    final = found["patch"].get("pilot_review", card)
+                    return {**result, "patch": found["patch"], "after": final, "facts": found["facts"],
+                            "status": "blocked", "reason": "stored_evidence_requalified_current_source_still_required",
+                            "evidence": [{"source_url": row.get("source_url"), "kind": "stored_evidence_only",
+                                          "note": "Stored evidence requalified; no new publication or sale outcome obtained."}]}
             return {**result, "status": "human_required", "reason": "no_permitted_automatic_adapter",
                     "evidence": [{"source_url": row.get("source_url"), "kind": "stored_evidence_only",
                                   "note": "No new source read. Existing hold retained; document or human verification required."}]}
@@ -196,13 +293,15 @@ class Researcher:
         return result
 
 
-def run(client, *, write=False, limit=10, budget_seconds=600, today=None, research_preview=False):
+def run(client, *, write=False, limit=10, budget_seconds=600, today=None, research_preview=False, ids=None):
+    if ids is not None and write:
+        raise ValueError("Scoped IDs are preview-only; writes use the guarded priority queue")
     local_zone = gettz("America/Chicago")
     if local_zone is None and today is None:
         raise RuntimeError("America/Chicago timezone unavailable")
     today = today or datetime.now(local_zone).date()
     started = time.monotonic()
-    rows = discover(client)
+    rows = load_rows(client, ids) if ids is not None else discover(client)
     researcher = Researcher(client, today, rows=rows)
     # Discovery never downloads public documents. Work claims do that once per
     # batch. Row changes wake tasks; source-version rechecks are explicit below.
@@ -281,6 +380,7 @@ def main():
     parser.add_argument("--limit", type=int, default=10)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--env-file", type=Path)
+    parser.add_argument("--ids-file", type=Path, help="JSON list of staging IDs; read-only scoped acceptance check")
     args = parser.parse_args()
     if args.env_file:
         from dotenv import load_dotenv
@@ -288,7 +388,11 @@ def main():
     client = _supabase()
     if client is None:
         raise SystemExit("Database configuration unavailable")
-    result = run(client, write=args.write, limit=args.limit, research_preview=args.research_preview)
+    ids = json.loads(args.ids_file.read_text(encoding="utf-8")) if args.ids_file else None
+    if ids is not None and (not isinstance(ids, list) or not 1 <= len(ids) <= 50
+                            or any(not isinstance(i, str) for i in ids) or len(set(ids)) != len(ids)):
+        raise SystemExit("IDs must be a unique list of 1 to 50 staging IDs")
+    result = run(client, write=args.write, limit=args.limit, research_preview=args.research_preview, ids=ids)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(result, indent=2, default=str), encoding="utf-8")
     print(json.dumps({"discovered": result["discovered"], "processed": len(result["results"]), "write": args.write}))
