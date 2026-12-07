@@ -65,8 +65,8 @@ def validate_cohort(cohort):
 
 
 def report_request(row):
-    return {"ProductNames": [PRODUCT], "SearchType": "APN", "ApnDetail": {
-        "APN": row["apn"], "StateFips": "47", "CountyFips": row["county_fips"]}}
+    return {"ProductNames": [PRODUCT], "SearchType": "APN", "APNDetail": {
+        "Apn": row["apn"], "StateFips": 47, "CountyFips": int(row["county_fips"])}}
 
 
 def assess(row, response):

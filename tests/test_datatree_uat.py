@@ -31,6 +31,12 @@ def response(body, status=200):
 
 
 class PilotTests(unittest.TestCase):
+    def test_request_uses_verified_uat_schema(self):
+        row = cohort()[0]
+        self.assertEqual(report_request(row), {
+            "ProductNames": ["PropertyDetailReport"], "SearchType": "APN",
+            "APNDetail": {"Apn": row["apn"], "StateFips": 47, "CountyFips": 47065}})
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.rows = cohort()
