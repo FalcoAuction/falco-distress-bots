@@ -32,6 +32,14 @@ jobs:
       - run: |
           python -m pip install --upgrade 'pip>=26.2.0'
           python -m pip install -r requirements.txt
+      - name: Restore free county evidence already collected by the daily job
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            data/comptroller/index.sqlite
+            data/comptroller/refresh_state.json
+          key: held-research-readonly-${{ github.run_id }}
+          restore-keys: comptroller-statewide-v2-
       - name: Research and requalify at most twenty tasks
         run: python -m src.bots.held_research_worker --write --limit 20 --out research-run.json
       - uses: actions/upload-artifact@v4

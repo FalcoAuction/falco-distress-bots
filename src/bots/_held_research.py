@@ -5,7 +5,7 @@ import hashlib
 import json
 from datetime import date
 
-VERSION = 1
+VERSION = 3
 VOLATILE = {"reviewed_at", "checked_at", "fetched_at", "updated_at", "last_seen_at", "run_at",
             "last_seen", "last_seen_on", "last_seen_date", "last_attempt_at"}
 
@@ -37,7 +37,7 @@ def fingerprint(row, source_version=""):
     # Do not let our own reviewer output or bookkeeping reopen a dead end.
     raw = row.get("raw_payload") or {}
     inputs = {k: v for k, v in raw.items()
-              if k not in {"pilot_review", "cre_review", "pretrace_check", "held_research"}}
+              if k not in {"pilot_review", "cre_review", "pretrace_check", "held_research", "free_research"}}
     card = raw.get("pilot_review") or {}
     return digest(stable({"version": VERSION,
                          "row": {k: v for k, v in row.items() if k not in
@@ -48,7 +48,10 @@ def fingerprint(row, source_version=""):
 
 def eligible(row):
     card = card_for(row)
-    return (row.get("staging_status") != "rejected" and not card.get("manual")
+    raw = row.get("raw_payload") or {}
+    in_tn = (not str(row.get("bot_source") or "").startswith(("fl_", "co_"))
+             and str(raw.get("state") or raw.get("region") or "TN").upper() in {"TN", "TENNESSEE"})
+    return (in_tn and row.get("staging_status") != "rejected" and not card.get("manual")
             and card.get("route") in {"research_hold", "first_trace_review"})
 
 

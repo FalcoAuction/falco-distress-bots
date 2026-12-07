@@ -40,6 +40,8 @@ def row(rid="a", lane="cre", **over):
 class OfflineTest(unittest.TestCase):
     def setUp(self):
         self.addCleanup(mock.patch.stopall)
+        mock.patch.object(worker.GapReaders, 'run', return_value=([], {})).start()
+        mock.patch.object(worker.GapReaders, 'applicable', return_value=[]).start()
         mock.patch("requests.sessions.Session.request",
                    side_effect=AssertionError("Unexpected network request")).start()
         mock.patch.object(worker, "_supabase",
@@ -402,7 +404,7 @@ class FakeDB:
             if name == "enqueue_held_research":
                 self.pending = [{**t, "lease_token": "synthetic-lease"} for t in sorted(params["p_tasks"], key=lambda t: t["priority"])]
                 data = True
-            elif name == "claim_held_research":
+            elif name == "claim_held_research_scoped":
                 data = [self.pending.pop(0)] if self.pending else []
             elif name == "finish_held_research":
                 r = next(r for r in self.tables[worker.TABLE] if r["id"] == params["p_lead_id"])
@@ -483,7 +485,7 @@ class WorkerTests(OfflineTest):
                 mock.patch.object(worker.CreReviewBot, "hamilton_evidence", side_effect=sources.SourceUnavailable("refused")):
             report = worker.run(db, write=True, limit=1, today=TODAY)
         self.assertFalse(db.saved)
-        self.assertFalse(any(name in {"enqueue_held_research", "claim_held_research"} for name, _ in db.calls))
+        self.assertFalse(any(name in {"enqueue_held_research", "claim_held_research_scoped"} for name, _ in db.calls))
         self.assertEqual(db.tables["held_research_tasks"][0]["fingerprint"], previous)
         self.assertEqual(report["source_unavailable"], ["a"])
         self.assertTrue(report["needs_attention"])
@@ -500,7 +502,7 @@ class WorkerTests(OfflineTest):
         real_rpc = db.rpc
 
         def rpc(name, params):
-            if name == "claim_held_research":
+            if name == "claim_held_research_scoped":
                 db.pending[0]["fingerprint"] = policy.fingerprint(r, "older-document")
             return real_rpc(name, params)
 
@@ -549,7 +551,7 @@ class WorkerTests(OfflineTest):
         real_rpc = db.rpc
 
         def rpc(name, params):
-            if name == "claim_held_research":
+            if name == "claim_held_research_scoped":
                 db.tables[worker.TABLE][0]["raw_payload"]["pilot_review"].update(manual=True, route="removed")
             return real_rpc(name, params)
 
