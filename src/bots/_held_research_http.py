@@ -23,7 +23,7 @@ def permitted(url, method='GET'):
         return False
     host, path = p.hostname, p.path
     if host == 'search.register.shelby.tn.us':
-        return path in ('/', '/p2.php', '/pdetail.php')
+        return path in ('/', '/index.php', '/p2.php', '/pdetail.php')
     if host == 'apps2.shelbycountytrustee.com':
         return method == 'GET' and path in ('/api/search', '/Parcel')
     if host == 'tnbankers.org':
@@ -47,6 +47,11 @@ def permitted(url, method='GET'):
 class ResearchHTTP:
     def __init__(self, *, session=None, max_requests=60, seconds=480, sleep=time.sleep, clock=time.monotonic):
         self.session = session or requests.Session()
+        if session is None:
+            # Same county-specific handshake as the existing tax readers.
+            # Certificate and hostname verification remain enabled.
+            from ._owner_lookup import LegacyTLSAdapter
+            self.session.mount('https://apps2.shelbycountytrustee.com/', LegacyTLSAdapter(max_retries=0))
         self.max_requests, self.count = max_requests, 0
         self.clock, self.sleep = clock, sleep
         self.until = clock() + seconds

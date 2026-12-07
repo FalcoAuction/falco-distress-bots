@@ -220,6 +220,9 @@ class Researcher:
                 {'source': c['source'], 'status': c['status'], 'source_url': c.get('source_url'),
                  'checked_on': c.get('checked_on'), 'limitation': c.get('limitation')}
                 for c in checks if c.get('source') in self.gap_readers.applicable(row)]
+        if result.get('reason') == 'no_permitted_automatic_adapter' and any(
+                c.get('status') in {'matched', 'no_unique_match', 'no_recent_entry', 'no_current_publication'} for c in checks):
+            result['reason'] = 'free_sources_checked_remaining_fact_unresolved'
         result["free_source_checks"] = checks
         result["followups"] = followups(original, self.today, after=result.get("after"), checks=checks)
         if errors:

@@ -115,3 +115,13 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual(result['record']['continued_date'],'2026-12-22')
         self.assertNotIn('excerpt',result);self.assertEqual(patches,{})
         http.fetch.assert_not_called()
+
+    def test_county_legacy_handshake_keeps_certificate_verification(self):
+        import ssl
+        http=ResearchHTTP()
+        adapter=http.session.get_adapter('https://apps2.shelbycountytrustee.com/Parcel')
+        ctx=adapter.poolmanager.connection_pool_kw['ssl_context']
+        self.assertEqual(ctx.verify_mode,ssl.CERT_REQUIRED)
+        self.assertTrue(ctx.check_hostname)
+        self.assertTrue(permitted('https://search.register.shelby.tn.us/index.php'))
+        self.assertNotEqual(type(adapter),type(http.session.get_adapter('https://example.org/')))

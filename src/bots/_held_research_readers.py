@@ -13,7 +13,7 @@ from ._held_research_parcels import identity, parcel_key
 from ._trustee_list_match import street_identity
 from ._court_rss import parse_feed, case_key
 
-VERSION = 1
+VERSION = 2
 
 
 def hidden(html):
@@ -152,7 +152,7 @@ class GapReaders:
         # Any persisted continuation must belong to this same exact tract.
         if raw.get('shelby_chain') and parcel_key(raw['shelby_chain'].get('parcel_id')) != raw['parcel_id']:
             return {'status': 'parcel_conflict', 'facts': ['recorded_debt']}, {}
-        self.http.fetch(BASE + '/')
+        self.http.fetch(BASE + '/index.php')
         changed = bot.enrich({**row, 'raw_payload': raw})
         after = changed.get('raw_payload', raw)
         chain, lien = after.get('shelby_chain') or {}, after.get('lien_check') or {}
