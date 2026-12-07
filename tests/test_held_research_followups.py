@@ -82,12 +82,14 @@ class PlanTests(OfflineTest):
         r['raw_payload']['pilot_review']['manual'] = True
         self.assertEqual(follow.followups(r, TODAY), [])
 
-    def test_scoped_write_refused_before_any_database_call(self):
-        with self.assertRaises(ValueError):
-            worker.run(mock.Mock(), write=True, ids=['a'])
+    def test_scoped_write_keeps_rejected_rows_untouched(self):
+        from tests.test_held_research import FakeDB, row
+        r = row(staging_status='rejected')
+        db = FakeDB([r])
+        report = worker.run(db, write=True, ids=[r['id']], today=TODAY)
+        self.assertFalse(db.saved)
+        self.assertFalse(any(name == 'claim_held_research_scoped' for name, _ in db.calls))
 
-
-class ClerkTransportTests(OfflineTest):
     def sources(self, robot, answer):
         session = mock.Mock()
         session.get.return_value, session.post.return_value = robot, answer

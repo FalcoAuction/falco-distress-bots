@@ -22,6 +22,7 @@ from ._held_research import eligible, fingerprint, next_question, task, digest, 
 from ._held_research_sources import FreeCountySources, SourceUnavailable
 from ._held_research_followups import followups
 from ._held_research_parcels import CachedParcels
+from ._held_research_readers import GapReaders
 from . import _signer_lookup, _entity_signer
 from ._cre_review import HAMILTON_TRUSTEE_URL, HAMILTON_ASSESSOR_URL
 from ._pilot_review import merge_review
@@ -80,6 +81,20 @@ class Researcher:
         self.land_events = None
         self.signer_cache = {}
         self.parcel_cache = CachedParcels(today)
+        self.gap_readers = GapReaders(today)
+
+    def wake_version(self, row):
+        """Only implemented readers get periodic rechecks; unsupported gaps park.
+
+        Each reader also has a durable per-result cooldown, so unrelated record
+        changes cannot repeat a refused access path or an unchanged lookup.
+        """
+        names = self.gap_readers.applicable(row)
+        if not names:
+            return ''
+        states = (row.get('raw_payload') or {}).get('free_research') or {}
+        return digest([(name, ('due', self.today.isoformat()) if states.get(name, {}).get('next_check', '') <= self.today.isoformat()
+                        else ('waiting', states[name]['next_check'])) for name in names])
 
     def company_lookup(self, row):
         """Read one permitted county business source; never call a contact API.
@@ -133,7 +148,7 @@ class Researcher:
     def source_version(self, row):
         # A changed county file reopens parked tasks; an unchanged file does not.
         if row.get("bot_source") != "hamilton_tax_delinquent" or card_for(row).get("lane") not in {"cre", "land"}:
-            return self.parcel_cache.version(row)
+            return self.parcel_cache.version(row) + self.wake_version(row)
         if "hamilton" not in self.versions:
             hashes = []
             for url in sorted(self.sources.allowed):
@@ -152,26 +167,38 @@ class Researcher:
             # A new independent staged event can resolve a land hold even if
             # the county documents and the held row have not changed.
             version = digest([version, sorted(digest(stable(e)) for e in self.events_for(row))])
-        return version
+        return digest([version, self.wake_version(row)]) if version is not None else None
 
     def research(self, row):
         original = row
         row = copy.deepcopy(row)
         checks, errors = [], []
+        evidence_patch = {}
         if eligible(row):
             parcel = self.parcel_cache.lookup(row)
             checks.append({"source": "comptroller_county_cache", "facts": ["parcel_owner", "value"], **parcel})
-            # Evidence only: never silently overwrite a county owner or value.
-            # Existing qualification reads the record already on the row; the
-            # new exact-parcel result is retained for the subsequent verifier.
+            if parcel.get('status') == 'matched':
+                # Exact parcel/county/unit already checked. Retain the dated
+                # county record for existing daily value/owner enrichers.
+                previous = (row.get('raw_payload') or {}).get('comptroller_parcel')
+                if previous != parcel['record']:
+                    evidence_patch['comptroller_parcel'] = parcel['record']
+                    row.setdefault('raw_payload', {})['comptroller_parcel'] = parcel['record']
+            new_checks, new_patch = self.gap_readers.run(row)
+            checks.extend(new_checks)
+            evidence_patch.update(new_patch)
+            row.setdefault('raw_payload', {}).update(new_patch)
             try:
                 found = self.company_lookup(row)
                 if found:
                     checks.append(found)
                     row.setdefault("raw_payload", {}).setdefault("signer_lookup", {})[_signer_lookup.CLERK_KEY] = found["record"]
+                    if row['raw_payload']['signer_lookup'] != (original.get('raw_payload') or {}).get('signer_lookup'):
+                        evidence_patch['signer_lookup'] = row['raw_payload']['signer_lookup']
             except SourceUnavailable:
                 errors.append("company_source_unavailable")
         result = self._research(row)
+        result.setdefault('patch', {}).update(evidence_patch)
         result["before"] = card_for(original)
         if result.get("facts") and original.get("bot_source") == "hamilton_tax_delinquent":
             checks.append({"source": "hamilton_county_files", "status": "read",
@@ -187,6 +214,12 @@ class Researcher:
             if raw.get(key):
                 checks.append({"source": key, "status": "stored_only", "facts": facts,
                                "record": raw[key], "limitation": "Not refreshed by this attempt; exact asset and date still require verification."})
+        if any(c.get('status') in {'matched_publication', 'matched_court_tax_record', 'entries_found', 'publication_found', 'retrieved_partial_history'} for c in checks):
+            result['reason'] = 'free_evidence_saved_remaining_hold_requires_verification'
+            result['evidence'] = result.get('evidence', []) + [
+                {'source': c['source'], 'status': c['status'], 'source_url': c.get('source_url'),
+                 'checked_on': c.get('checked_on'), 'limitation': c.get('limitation')}
+                for c in checks if c.get('source') in self.gap_readers.applicable(row)]
         result["free_source_checks"] = checks
         result["followups"] = followups(original, self.today, after=result.get("after"), checks=checks)
         if errors:
@@ -294,14 +327,14 @@ class Researcher:
 
 
 def run(client, *, write=False, limit=10, budget_seconds=600, today=None, research_preview=False, ids=None):
-    if ids is not None and write:
-        raise ValueError("Scoped IDs are preview-only; writes use the guarded priority queue")
     local_zone = gettz("America/Chicago")
     if local_zone is None and today is None:
         raise RuntimeError("America/Chicago timezone unavailable")
     today = today or datetime.now(local_zone).date()
     started = time.monotonic()
     rows = load_rows(client, ids) if ids is not None else discover(client)
+    if write:
+        rows = [r for r in rows if eligible(r)]
     researcher = Researcher(client, today, rows=rows)
     # Discovery never downloads public documents. Work claims do that once per
     # batch. Row changes wake tasks; source-version rechecks are explicit below.
@@ -324,13 +357,14 @@ def run(client, *, write=False, limit=10, budget_seconds=600, today=None, resear
     versions = {r["id"]: researcher.source_version(r) for r in rows}
     failed_ids = [rid for rid, version in versions.items() if version is None]
     report["source_unavailable"] = failed_ids
-    if not failed_ids:
-        tasks = [task(row, today, versions[row["id"]]) for row in rows]
+    healthy = [r for r in rows if r['id'] not in failed_ids]
+    if healthy:
+        tasks = [task(row, today, versions[row["id"]]) for row in healthy]
         client.rpc("enqueue_held_research", {"p_tasks": tasks}).execute()
-    for _ in range(0 if failed_ids else min(max(limit, 1), 50)):
+    for _ in range(0 if not healthy else min(max(limit, 1), 50)):
         if time.monotonic() - started >= budget_seconds:
             break
-        claimed = client.rpc("claim_held_research", {"p_limit": 1}).execute().data or []
+        claimed = client.rpc("claim_held_research_scoped", {"p_limit": 1, "p_ids": [r['id'] for r in healthy]}).execute().data or []
         if not claimed:
             break
         claim = claimed[0]
@@ -380,7 +414,7 @@ def main():
     parser.add_argument("--limit", type=int, default=10)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--env-file", type=Path)
-    parser.add_argument("--ids-file", type=Path, help="JSON list of staging IDs; read-only scoped acceptance check")
+    parser.add_argument("--ids-file", type=Path, help="JSON list of staging IDs; scope both previews and guarded claims")
     args = parser.parse_args()
     if args.env_file:
         from dotenv import load_dotenv
