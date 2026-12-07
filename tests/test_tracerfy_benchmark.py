@@ -35,6 +35,8 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(parse_address("5880 NOLENSVILLE PIKE, NASHVILLE, 37211")["state"], "TN")
         self.assertEqual(parse_address("PO BOX 805, LEBANON TN 37088-0805")["zip"], "37088")
         self.assertEqual(parse_address("340 WHITE EAGLE TRL, RINGGOLD GA 30736")["state"], "GA")
+        self.assertEqual(parse_address("1208 E PARKWAY S MEMPHIS TN 38114-6727"),
+                         {"address": "1208 E PARKWAY S", "city": "MEMPHIS", "state": "TN", "zip": "38114"})
         for bad in ("6253 RIVER GROVE, Shelby County, TN", "876 Chambliss Rd", "MANSKER DRIVE 1003",
                     "BEARDS CHAPEL RD, Robertson County, TN", None):
             self.assertIsNone(parse_address(bad), bad)

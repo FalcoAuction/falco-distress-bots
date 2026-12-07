@@ -29,7 +29,7 @@ SANDBOX = "https://mock.tracerfy.com"
 STATES = set("AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT "
              "NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY".split())
 STREET_END = set("ST RD DR AVE AV CT LN WAY CIR PIKE BLVD PL TRL HWY CV PKWY TER LOOP RUN PASS "
-                 "TRCE XING SQ ROAD DRIVE STREET AVENUE COURT LANE CIRCLE PLACE TRAIL COVE".split())
+                 "TRCE XING SQ ROAD DRIVE STREET AVENUE COURT LANE CIRCLE PLACE TRAIL COVE PARKWAY".split())
 ENTITY = re.compile(r"\b(LLC|L L C|INC|CORP|CORPORATION|LP|LLP|LTD|TRUST|TRUSTEES?|CHURCH|BANK|"
                     r"ASSOC\w*|PROPERTIES|HOLDINGS|PARTNERS\w*|COMPANY|CO|ESTATE|MINISTR\w+|"
                     r"INVESTMENTS?|GROUP|ENTERPRISES?|MANAGEMENT|DEVELOPMENTS?|LOGISTICS?|"
@@ -69,6 +69,9 @@ def parse_address(text):
         words = rest.split()
         ends = [i for i, word in enumerate(words) if word.upper() in STREET_END]
         cut = ends[-1] + 1 if ends else len(words)
+        # "1208 E PARKWAY S MEMPHIS": a direction after the street type belongs to the street.
+        if ends and len(words) > cut + 1 and words[cut].upper() in {"N", "S", "E", "W", "NE", "NW", "SE", "SW"}:
+            cut += 1
         street, city = " ".join(words[:cut]), " ".join(words[cut:])
     if not city or re.search(r"\bcounty\b", city, re.IGNORECASE):
         return None
