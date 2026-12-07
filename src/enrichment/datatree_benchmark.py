@@ -47,6 +47,10 @@ FIELDS = ["parcel_match", "owner", "mailing_address", "assessor_value", "last_sa
           "listing", "deed_image", "finance_image", "phone", "current_payoff"]
 # A blocked request that a rerun cannot change: skip the lead, keep going.
 SKIPPABLE = ("Prior request unresolved", "Local pilot request cap")
+# A vendor server error is not a refusal: lose that one request, move on, but stop
+# the run if it keeps happening. Auth, quota and transport failures stop at once.
+SERVER_ERROR = "UAT HTTP 5"
+MAX_SERVER_ERRORS = 2
 OWNER_NOISE = {"LLC", "INC", "CORP", "TRUST", "TRUSTEE", "ESTATE", "THE", "AND", "ETAL", "ETUX"}
 
 
@@ -151,13 +155,14 @@ def follow_up_requests(row, property_id):
     base = {"SearchType": "Property", "PropertyId": property_id}
     return {"core": (REPORT_PATH, {**base, "ProductNames": CORE + [avm_product(row)],
                                    "ReferenceId": reference + "-core"}),
-            "documents": (REPORT_PATH, {**base, "ProductNames": DOCUMENTS,
-                                        "ReferenceId": reference + "-docs"}),
             "export": (EXPORT_PATH, {
                 "ReferenceId": reference + "-mtg", "ProductNames": "PropertyDetailExport",
                 "AddOnProductNames": ["OpenMortgageExport"], "CountOnly": "false", "MaxReturn": 1,
                 "Filters": [{"FilterName": "PropertyId", "FilterOperator": "is",
-                             "FilterValues": [str(property_id)]}]})}
+                             "FilterValues": [str(property_id)]}]}),
+            # Last: the document service is the slow call and the one that has failed.
+            "documents": (REPORT_PATH, {**base, "ProductNames": DOCUMENTS,
+                                        "ReferenceId": reference + "-docs"})}
 
 
 def _detail(response):
@@ -214,6 +219,9 @@ def walk(row, fetch):
         return found
     if assess(row, first).get("parcel_match"):
         found.update(identity="exact_parcel", detail=_detail(first))
+    elif format_variant(row, first):
+        # The parcel search found it, printed with different padding (Davidson does this).
+        found.update(identity="parcel_format_variant", detail=_detail(first))
     else:
         found["identity"] = "no_match" if _obj(first).get("NoMatch") else assess(row, first)["status"]
         body = address_request(row)
@@ -278,11 +286,11 @@ class BenchmarkClient(UatClient):
 def run(client, batch=DEFAULT_BATCH):
     """Fill the ledger for at most `batch` leads not yet started, then stop.
 
-    Leads already in the ledger replay without network. Any failure other than a
-    vendor no-match stops the run, and nothing is ever retried, so an unknown trial
-    order cap costs at most one refused request.
+    Leads already in the ledger replay without network. Nothing is ever retried. A
+    refusal (auth, quota, transport) stops the run at once, so an unknown trial order
+    cap costs at most one refused request; vendor server errors stop it on the third.
     """
-    outcomes, fresh = {}, 0
+    outcomes, fresh, server_errors = {}, 0, 0
     for row in client.cohort:
         if not client.is_cached(REPORT_PATH, report_request(row)):
             if fresh >= batch:
@@ -292,7 +300,11 @@ def run(client, batch=DEFAULT_BATCH):
             outcomes[row["id"]] = client.run_lead(row)
         except PilotBlocked as exc:
             outcomes[row["id"]] = "blocked: " + str(exc)
-            if not str(exc).startswith(SKIPPABLE):
+            if str(exc).startswith(SERVER_ERROR):
+                server_errors += 1
+                if server_errors > MAX_SERVER_ERRORS:
+                    break
+            elif not str(exc).startswith(SKIPPABLE):
                 break
     return outcomes
 

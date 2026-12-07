@@ -121,7 +121,7 @@ class RunTests(unittest.TestCase):
         self.addCleanup(self.client.close)
 
     def full(self, row):
-        return [response(detail(row)), response(core()), response(documents()), response(export())]
+        return [response(detail(row)), response(core()), response(export()), response(documents())]
 
     def test_full_lead_uses_console_verified_shapes_then_replays_without_network(self):
         row = self.cohort[0]
@@ -132,9 +132,9 @@ class RunTests(unittest.TestCase):
         self.assertEqual(bodies[0], report_request(row))
         self.assertEqual(bodies[1], {"ReferenceId": "bench-" + row["id"] + "-core", "SearchType": "Property",
                                      "PropertyId": 555, "ProductNames": CORE + ["ProcisionPremier"]})
-        self.assertEqual(bodies[2]["ProductNames"], DOCUMENTS)
-        self.assertTrue(calls[3].args[0].endswith(EXPORT_PATH))
-        self.assertEqual(bodies[3], {
+        self.assertEqual(bodies[3]["ProductNames"], DOCUMENTS)
+        self.assertTrue(calls[2].args[0].endswith(EXPORT_PATH))
+        self.assertEqual(bodies[2], {
             "ReferenceId": "bench-" + row["id"] + "-mtg", "ProductNames": "PropertyDetailExport",
             "AddOnProductNames": ["OpenMortgageExport"], "CountOnly": "false", "MaxReturn": 1,
             "Filters": [{"FilterName": "PropertyId", "FilterOperator": "is", "FilterValues": ["555"]}]})
@@ -163,9 +163,35 @@ class RunTests(unittest.TestCase):
         row = self.cohort[0]
         variant = detail(dict(row, apn=row["apn"][:-1]))
         self.session.post.side_effect = [no_match(), response(variant), response(core()),
-                                         response(documents()), response(export())]
+                                         response(export()), response(documents())]
         self.assertEqual(run(self.client, 1), {row["id"]: "parcel_format_variant"})
         self.assertEqual(self.session.post.call_count, 5)
+
+    def test_format_variant_from_the_parcel_search_needs_no_address_lookup(self):
+        row = self.cohort[0]
+        padded = detail(dict(row, apn=row["apn"][:-1]))
+        self.session.post.side_effect = [response(padded), response(core()), response(export()),
+                                         response(documents())]
+        self.assertEqual(run(self.client, 1), {row["id"]: "parcel_format_variant"})
+        self.assertEqual(self.session.post.call_count, 4)
+
+    def test_server_errors_cost_one_request_each_and_stop_the_run_on_the_third(self):
+        rows = [staged(n) for n in range(1, 6)]
+        cohort = build_cohort(rows, 5, FIPS)
+        self.client.close()
+        with tempfile.TemporaryDirectory() as temp:
+            client = BenchmarkClient(temp, cohort, CLIENT_ID, SECRET, session=self.session,
+                                     today=date(2026, 12, 7))
+            client.PAUSE_SECONDS, client.token = 0, "a.b.c"
+            first = cohort[0]
+            self.session.post.side_effect = [
+                response(detail(first)), response(core()), response(export()), response({}, 500),
+                response({}, 500), response({}, 502), response(detail(cohort[4]))]
+            outcomes = run(client, 5)
+            client.close()
+        self.assertTrue(outcomes[first["id"]].startswith("blocked: UAT HTTP 500"))
+        self.assertEqual(len(outcomes), 3)
+        self.assertEqual(self.session.post.call_count, 6)
 
     def test_address_hit_on_a_different_parcel_owner_or_county_is_refused(self):
         row = dict(self.cohort[0], apn="081101  00011")
@@ -235,7 +261,7 @@ class RunTests(unittest.TestCase):
         old = core()
         old["Reports"][0]["Data"]["Transactions"].pop(0)
         self.session.post.side_effect = [response(detail(row)), response(old),
-                                         response(documents()), response(export())]
+                                         response(export()), response(documents())]
         run(self.client, 1)
         fields = write_scorecard(self.cohort, self.temp.name)["overall"]["fields"]
         self.assertEqual(fields["recorded_mortgage"]["datatree"], 0)
