@@ -210,7 +210,7 @@ def format_variant(row, response):
     return _property_id(detail)
 
 
-def walk(row, fetch):
+def walk(row, fetch, skip=()):
     """Every request for one lead, in order. fetch(path, body, label) returns a response
     or None when it has none; both the live run and the offline scorer drive this."""
     found = {"identity": "not_requested", "property_id": None, "detail": {}}
@@ -232,7 +232,8 @@ def walk(row, fetch):
     if found["property_id"] is None:
         return found
     for label, (path, body) in follow_up_requests(row, found["property_id"]).items():
-        found[label] = fetch(path, body, label)
+        if label not in skip:
+            found[label] = fetch(path, body, label)
     return found
 
 
@@ -250,6 +251,7 @@ class BenchmarkClient(UatClient):
     COHORT_MIN, COHORT_MAX = 1, MAX_COHORT
     RESULT_MESSAGES = (NO_MATCH,)
     PAUSE_SECONDS = 1.0
+    SKIP = ()  # follow-up labels to leave for a later pass, e.g. ("documents",)
     # UAT answers in 5 to 25 seconds and an address search ran past 45; a timeout
     # burns the request for good under the no-retry rule, so wait longer instead.
     TIMEOUT = (10, 180)
@@ -280,7 +282,7 @@ class BenchmarkClient(UatClient):
     def run_lead(self, row):
         if row not in self.cohort:
             raise PilotBlocked("Property is outside the benchmark cohort")
-        return walk(row, self.order)["identity"]
+        return walk(row, self.order, self.SKIP)["identity"]
 
     def usage(self):
         return dict(self.db.execute("SELECT status, count(*) FROM requests GROUP BY status"))
@@ -327,7 +329,8 @@ def score_lead(row, lookup):
     if found["identity"] == "not_requested":
         return None
     filled = dict.fromkeys(FIELDS, False)
-    result = {"identity": found["identity"], "filled": filled, "statuses": {}}
+    result = {"identity": found["identity"], "filled": filled, "statuses": {},
+              "documents_checked": found.get("documents") is not None}
     if found["property_id"] is None:
         return result
     detail = found["detail"]
@@ -385,6 +388,7 @@ def scorecard(cohort, lookup):
                             "ours_only": sum(o and not v for v, o in zip(vendor, ours)),
                             "neither": sum(not v and not o for v, o in zip(vendor, ours))}
         return {"leads": len(group), "fields": table,
+                "documents_checked": sum(lead["documents_checked"] for lead in group),
                 "identity": dict(collections.Counter(lead["identity"] for lead in group))}
 
     def split(key):
@@ -452,6 +456,8 @@ def main():
                         help="most new leads to start in this invocation")
     runner.add_argument("--credentials", type=Path,
                         help="private KEY=VALUE file; default is the environment")
+    runner.add_argument("--skip-documents", action="store_true",
+                        help="leave the deed and mortgage image check for a later pass")
     runner.add_argument("--execute", action="store_true")
     args = parser.parse_args()
 
@@ -475,6 +481,7 @@ def main():
                              (os.getenv("DATATREE_UAT_CLIENT_ID", ""),
                               os.getenv("DATATREE_UAT_CLIENT_SECRET", "")))
         client = BenchmarkClient(args.output, cohort, client_id, secret)
+        client.SKIP = ("documents",) if args.skip_documents else ()
         try:
             outcomes = run(client, args.batch)
             usage = client.usage()

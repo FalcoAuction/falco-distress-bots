@@ -229,6 +229,21 @@ class RunTests(unittest.TestCase):
         outcome = run(self.client, 1)[self.cohort[0]["id"]]
         self.assertTrue(outcome.startswith("blocked: UAT HTTP 400"))
 
+    def test_documents_can_be_left_for_a_later_pass(self):
+        row = self.cohort[0]
+        self.client.SKIP = ("documents",)
+        self.session.post.side_effect = [response(detail(row)), response(core()), response(export())]
+        run(self.client, 1)
+        card = write_scorecard(self.cohort, self.temp.name)
+        self.assertEqual(card["overall"]["documents_checked"], 0)
+        self.client.SKIP = ()
+        self.session.post.side_effect = [response(documents())]
+        run(self.client, 0)
+        card = write_scorecard(self.cohort, self.temp.name)
+        self.assertEqual(card["overall"]["documents_checked"], 1)
+        self.assertEqual(card["overall"]["fields"]["deed_image"]["datatree"], 1)
+        self.assertEqual(self.session.post.call_count, 4)
+
     def test_outside_cohort_is_refused(self):
         with self.assertRaises(PilotBlocked):
             self.client.run_lead(dict(self.cohort[0], apn="1"))
