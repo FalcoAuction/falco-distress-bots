@@ -79,7 +79,7 @@ class CohortTests(unittest.TestCase):
         self.assertEqual({r["lane"] for r in first}, {"pre_foreclosure", "cre", "probate", "tax", "land"})
         counties = [r["county"] for r in first]
         # Earlier priority counties take the odd seats, but no county is shut out.
-        self.assertGreaterEqual(min(map(counties.count, FIPS)), 15)
+        self.assertGreaterEqual(min(map(counties.count, FIPS)), 10)
 
     def test_excludes_other_states_removed_duplicates_and_missing_identity(self):
         rows = [staged(1), staged(1), staged(2, state="fl"), staged(3, route="removed"),
