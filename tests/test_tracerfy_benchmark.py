@@ -65,6 +65,15 @@ class PlanTests(unittest.TestCase):
         self.assertTrue(plan[4]["trace"]["mailing_assumed_from_property"])
 
 
+    def test_route_filter_keeps_uncleared_leads_out_of_the_batch(self):
+        rows = [staged(1), staged(2)]
+        leads = cohort(rows)
+        leads[0]["route"] = "first_trace_review"
+        plan = build_plan(leads, rows, ["first_trace_review"])
+        self.assertIsNotNone(plan[0]["trace"])
+        self.assertEqual((plan[1]["trace"], plan[1]["skip"]), (None, "route_not_cleared_for_trace"))
+
+
 class RunTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()

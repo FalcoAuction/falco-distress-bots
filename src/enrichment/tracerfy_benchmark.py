@@ -133,12 +133,16 @@ def trace_row(row):
             "mailing_assumed_from_property": assumed}, None
 
 
-def build_plan(cohort, snapshot):
+def build_plan(cohort, snapshot, routes=None):
+    """routes limits tracing to leads on those review routes; the rest are listed
+    with the reason, so a lead that is not cleared for a trace is never sent."""
     staged = {row["id"]: row for row in snapshot}
     leads = []
     for item in cohort:
         source = staged.get(item["id"])
         row, reason = trace_row(source) if source else (None, "not_in_snapshot")
+        if row and routes and item["route"] not in routes:
+            row, reason = None, "route_not_cleared_for_trace"
         leads.append({"id": item["id"], "county": item["county"], "lane": item["lane"],
                       "route": item["route"], "had_phone": bool(_obj(item.get("ours")).get("phone")),
                       "trace": row, "skip": reason})
@@ -321,6 +325,8 @@ def main():
     plan = commands.add_parser("plan")
     plan.add_argument("cohort", type=Path)
     plan.add_argument("snapshot", type=Path)
+    plan.add_argument("--route", action="append",
+                      help="trace only leads on this review route (repeatable)")
     for name in ("run", "score"):
         commands.add_parser(name)
     for sub in commands.choices.values():
@@ -333,7 +339,7 @@ def main():
 
     if args.command == "plan":
         leads = build_plan(json.loads(args.cohort.read_text(encoding="utf-8")),
-                           json.loads(args.snapshot.read_text(encoding="utf-8")))
+                           json.loads(args.snapshot.read_text(encoding="utf-8")), args.route)
         (args.output / "tracerfy-plan.json").write_text(json.dumps(leads, indent=1), encoding="utf-8")
     elif args.command == "run":
         rows = sum(bool(lead["trace"]) for lead in json.loads(
