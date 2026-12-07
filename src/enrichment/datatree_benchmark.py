@@ -5,7 +5,7 @@ directory outside Git and nothing is written to the CRM or staging.
 
   cohort  python -m src.enrichment.datatree_benchmark cohort <snapshot.json> --out <cohort.json>
   run     python -m src.enrichment.datatree_benchmark run <cohort.json> --output <private-dir>
-          (preview only; add --execute and DATATREE_UAT_CLIENT_ID/SECRET to call UAT)
+          (preview only; add --execute and --credentials <file> to call UAT)
   score   python -m src.enrichment.datatree_benchmark score <cohort.json> --output <private-dir>
 """
 from __future__ import annotations
@@ -18,16 +18,21 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import sqlite3
 import time
 
 from .datatree_uat import (
     DELETE_BY, PRODUCT, PilotBlocked, UatClient, assess, canonical, fingerprint,
-    report_request, validate_cohort,
+    parcel_key, report_request, validate_cohort,
 )
 
 MAX_COHORT = 100
+DEFAULT_BATCH = 15
 REPORT_PATH = "/api/Report/GetReport"
+EXPORT_PATH = "/api/Report/ExportReport"
+NO_MATCH = "No matching property found."
+# Request shapes below are the ones the vendor console accepted on 2026-12-07.
 CORE = ["TotalViewReport", "EnhancedTransactionHistoryReport", "ForeclosureReport",
         "PropertyListingReport", "PropertyStatusIndicator", "SalesComparables"]
 DOCUMENTS = ["LastTransferDocument", "LastFinanceDocument"]
@@ -37,11 +42,12 @@ LANE_SHARE = {"pre_foreclosure": 25, "cre": 20, "probate": 12, "tax": 10, "land"
 COUNTY_ORDER = ["davidson", "shelby", "hamilton", "knox", "rutherford", "williamson",
                 "sumner", "wilson", "montgomery"]
 FIELDS = ["parcel_match", "owner", "mailing_address", "assessor_value", "last_sale",
-          "recorded_mortgage", "tax_delinquency", "foreclosure_record", "vesting",
-          "avm", "comparable_sales", "listing", "deed_image", "finance_image",
-          "phone", "current_payoff"]
+          "recorded_mortgage", "open_mortgage", "estimated_balance", "estimated_equity",
+          "tax_delinquency", "foreclosure_record", "vesting", "avm", "comparable_sales",
+          "listing", "deed_image", "finance_image", "phone", "current_payoff"]
 # A blocked request that a rerun cannot change: skip the lead, keep going.
 SKIPPABLE = ("Prior request unresolved", "Local pilot request cap")
+OWNER_NOISE = {"LLC", "INC", "CORP", "TRUST", "TRUSTEE", "ESTATE", "THE", "AND", "ETAL", "ETUX"}
 
 
 def _obj(value):
@@ -54,20 +60,18 @@ def _ours(row, review):
     lane = _obj(payload.get("property_lane"))
     economics = _obj(review.get("economics"))
     debts = {d.get("kind") for d in economics.get("known_debt") or [] if isinstance(d, dict)}
-    return {
-        "parcel_match": True,
-        "owner": bool(_obj(review.get("decider")).get("name") or review.get("owner_names")),
-        "mailing_address": bool(lane.get("mailing") or payload.get("mailing_address")),
-        "assessor_value": bool(economics.get("value")) and not economics.get("value_is_estimate"),
-        "last_sale": bool(_obj(lane.get("readiness")).get("last_sale")),
-        "recorded_mortgage": "mortgage_original" in debts,
-        "tax_delinquency": "delinquent_tax" in debts,
-        "foreclosure_record": review.get("lane") == "pre_foreclosure",
-        "vesting": False, "avm": False, "comparable_sales": False, "listing": False,
-        "deed_image": False, "finance_image": False,
-        "phone": bool(row.get("phone") or lane.get("phones")),
-        "current_payoff": False,
-    }
+    ours = dict.fromkeys(FIELDS, False)
+    ours.update(
+        parcel_match=True,
+        owner=bool(_obj(review.get("decider")).get("name") or review.get("owner_names")),
+        mailing_address=bool(lane.get("mailing") or payload.get("mailing_address")),
+        assessor_value=bool(economics.get("value")) and not economics.get("value_is_estimate"),
+        last_sale=bool(_obj(lane.get("readiness")).get("last_sale")),
+        recorded_mortgage="mortgage_original" in debts,
+        tax_delinquency="delinquent_tax" in debts,
+        foreclosure_record=review.get("lane") == "pre_foreclosure",
+        phone=bool(row.get("phone") or lane.get("phones")))
+    return ours
 
 
 def build_cohort(rows, size=75, fips=None):
@@ -132,26 +136,111 @@ def avm_product(row):
     return "ProcisionLand" if row.get("lane") == "land" else "ProcisionPremier"
 
 
-def follow_up_requests(row, property_id):
-    reference = "bench-" + row["id"][:8]
-    base = {"SearchType": "Property", "PropertyId": property_id}
-    return {"core": {**base, "ProductNames": CORE + [avm_product(row)],
-                     "ReferenceId": reference + "-core"},
-            "documents": {**base, "ProductNames": DOCUMENTS,
-                          "ReferenceId": reference + "-docs"}}
-
-
-def confirmed_property_id(row, response):
-    """Vendor PropertyId only when the exact stored parcel and county came back."""
-    if not assess(row, response).get("parcel_match"):
+def address_request(row):
+    """One bounded address lookup, only for a full Tennessee street address."""
+    address = " ".join(str(row.get("address") or "").split())
+    if not re.match(r"\d+\s+\S+.*,.*\bTN\b", address, re.IGNORECASE):
         return None
-    data = _obj(response["Reports"][0].get("Data"))
-    value = _obj(data.get("SubjectProperty")).get("PropertyId")
+    return {"ProductNames": [PRODUCT], "SearchType": "FullAddress", "FullAddress": address,
+            "ReferenceId": "bench-" + row["id"] + "-addr"}
+
+
+def follow_up_requests(row, property_id):
+    # The full lead ID keeps every request distinct in the ledger (limit is 50 chars).
+    reference = "bench-" + row["id"]
+    base = {"SearchType": "Property", "PropertyId": property_id}
+    return {"core": (REPORT_PATH, {**base, "ProductNames": CORE + [avm_product(row)],
+                                   "ReferenceId": reference + "-core"}),
+            "documents": (REPORT_PATH, {**base, "ProductNames": DOCUMENTS,
+                                        "ReferenceId": reference + "-docs"}),
+            "export": (EXPORT_PATH, {
+                "ReferenceId": reference + "-mtg", "ProductNames": "PropertyDetailExport",
+                "AddOnProductNames": ["OpenMortgageExport"], "CountOnly": "false", "MaxReturn": 1,
+                "Filters": [{"FilterName": "PropertyId", "FilterOperator": "is",
+                             "FilterValues": [str(property_id)]}]})}
+
+
+def _detail(response):
+    reports = _obj(response).get("Reports")
+    if _obj(response).get("LitePropertyList") or not isinstance(reports, list) or len(reports) != 1:
+        return {}
+    report = _obj(reports[0])
+    if report.get("ReportName") != PRODUCT or report.get("ReportStatus") != "Ready":
+        return {}
+    return _obj(report.get("Data"))
+
+
+def _property_id(detail):
+    value = _obj(detail.get("SubjectProperty")).get("PropertyId")
     return value if isinstance(value, int) and value > 0 else None
+
+
+def _owner_tokens(value):
+    return set(re.findall(r"[A-Z0-9]{3,}", str(value or "").upper())) - OWNER_NOISE
+
+
+def format_variant(row, response):
+    """Address hit accepted only as the same parcel printed in another format.
+
+    Requires one Ready report in the stored county, a shared owner name token, and a
+    vendor parcel number that is the stored one with leading or trailing characters
+    dropped or added. A different parcel number is never accepted.
+    """
+    detail = _detail(response)
+    location = _obj(detail.get("LocationInformation"))
+    try:
+        county = str(int(location.get("CountyFips", ""))).zfill(5)
+    except (ValueError, TypeError):
+        return None
+    ours = parcel_key(row["apn"])
+    situs = _obj(_obj(detail.get("SubjectProperty")).get("SitusAddress"))
+    theirs = {parcel_key(v) for v in (location.get("APN"), location.get("AlternateAPN"),
+                                      situs.get("APN"))}
+    same = any(len(t) >= 6 and len(ours) >= 6 and t != ours and
+               (ours.startswith(t) or ours.endswith(t) or t.startswith(ours) or t.endswith(ours))
+               for t in theirs)
+    owners = _owner_tokens(_obj(detail.get("OwnerInformation")).get("OwnerNames"))
+    if county != row["county_fips"] or not same or not owners & _owner_tokens(row["expected_owner"]):
+        return None
+    return _property_id(detail)
+
+
+def walk(row, fetch):
+    """Every request for one lead, in order. fetch(path, body, label) returns a response
+    or None when it has none; both the live run and the offline scorer drive this."""
+    found = {"identity": "not_requested", "property_id": None, "detail": {}}
+    first = fetch(REPORT_PATH, report_request(row), PRODUCT)
+    if first is None:
+        return found
+    if assess(row, first).get("parcel_match"):
+        found.update(identity="exact_parcel", detail=_detail(first))
+    else:
+        found["identity"] = "no_match" if _obj(first).get("NoMatch") else assess(row, first)["status"]
+        body = address_request(row)
+        second = fetch(REPORT_PATH, body, "address") if body else None
+        if second is not None and format_variant(row, second):
+            found.update(identity="parcel_format_variant", detail=_detail(second))
+    found["property_id"] = _property_id(found["detail"])
+    if found["property_id"] is None:
+        return found
+    for label, (path, body) in follow_up_requests(row, found["property_id"]).items():
+        found[label] = fetch(path, body, label)
+    return found
+
+
+def read_credentials(path):
+    """KEY=VALUE lines from a private file; values are never printed or logged."""
+    values = {}
+    for line in Path(path).read_text(encoding="utf-8-sig").splitlines():
+        key, sep, value = line.strip().partition("=")
+        if sep and not key.startswith("#"):
+            values[key.strip()] = value.strip().strip("\"'")
+    return values.get("DATATREE_UAT_CLIENT_ID", ""), values.get("DATATREE_UAT_CLIENT_SECRET", "")
 
 
 class BenchmarkClient(UatClient):
     COHORT_MIN, COHORT_MAX = 1, MAX_COHORT
+    RESULT_MESSAGES = (NO_MATCH,)
     PAUSE_SECONDS = 1.0
 
     def _token_expiring(self):
@@ -163,12 +252,16 @@ class BenchmarkClient(UatClient):
         except (AttributeError, IndexError, KeyError, TypeError, ValueError):
             return False
 
-    def order(self, body, label):
-        if not self.token or self._token_expiring():
+    def is_cached(self, path, body):
+        return bool(self.db.execute(
+            "SELECT 1 FROM requests WHERE fingerprint=? AND status='complete'",
+            (fingerprint(path, body),)).fetchone())
+
+    def order(self, path, body, label):
+        cached = self.is_cached(path, body)
+        if not cached and (not self.token or self._token_expiring()):
             self.authenticate()
-        cached = self.db.execute("SELECT 1 FROM requests WHERE fingerprint=? AND status='complete'",
-                                 (fingerprint(REPORT_PATH, body),)).fetchone()
-        result = self._once(REPORT_PATH, body, label, len(self.cohort))
+        result = self._once(path, body, label, len(self.cohort))
         if not cached:
             time.sleep(self.PAUSE_SECONDS)
         return result
@@ -176,18 +269,25 @@ class BenchmarkClient(UatClient):
     def run_lead(self, row):
         if row not in self.cohort:
             raise PilotBlocked("Property is outside the benchmark cohort")
-        property_id = confirmed_property_id(row, self.order(report_request(row), PRODUCT))
-        if property_id is None:
-            return "no_confirmed_parcel"
-        for label, body in follow_up_requests(row, property_id).items():
-            self.order(body, label)
-        return "complete"
+        return walk(row, self.order)["identity"]
+
+    def usage(self):
+        return dict(self.db.execute("SELECT status, count(*) FROM requests GROUP BY status"))
 
 
-def run(client, limit=None):
-    """Fill the ledger. Stops on the first transport failure; never retries."""
-    outcomes = {}
-    for row in client.cohort[:limit]:
+def run(client, batch=DEFAULT_BATCH):
+    """Fill the ledger for at most `batch` leads not yet started, then stop.
+
+    Leads already in the ledger replay without network. Any failure other than a
+    vendor no-match stops the run, and nothing is ever retried, so an unknown trial
+    order cap costs at most one refused request.
+    """
+    outcomes, fresh = {}, 0
+    for row in client.cohort:
+        if not client.is_cached(REPORT_PATH, report_request(row)):
+            if fresh >= batch:
+                break
+            fresh += 1
         try:
             outcomes[row["id"]] = client.run_lead(row)
         except PilotBlocked as exc:
@@ -207,35 +307,40 @@ def _ready(reports, name):
 
 
 def score_lead(row, lookup):
-    """Per-field DataTree fill for one lead. lookup(body) returns a cached response or None."""
-    filled = dict.fromkeys(FIELDS, False)
-    identity = lookup(report_request(row))
-    if identity is None:
+    """Per-field DataTree fill for one lead from cached responses only."""
+    found = walk(row, lambda path, body, label: lookup(path, body))
+    if found["identity"] == "not_requested":
         return None
-    property_id = confirmed_property_id(row, identity)
-    result = {"identity": assess(row, identity)["status"], "filled": filled, "statuses": {}}
-    if property_id is None:
+    filled = dict.fromkeys(FIELDS, False)
+    result = {"identity": found["identity"], "filled": filled, "statuses": {}}
+    if found["property_id"] is None:
         return result
-    detail = _obj(identity["Reports"][0].get("Data"))
+    detail = found["detail"]
     sale = _obj(detail.get("LastMarketSaleInformation"))
     tax = _obj(detail.get("TaxInformation"))
     owner = _obj(detail.get("OwnerInformation"))
+    reports = {**_reports(found.get("core")), **_reports(found.get("documents"))}
+    result["statuses"] = {name: r.get("ReportStatus") for name, r in sorted(reports.items())}
+    total = _obj(_obj(reports.get("TotalViewReport")).get("Data"))
+    # A loan recorded before the last sale belongs to a prior owner; do not count it.
+    since = str(sale.get("RecordingDate") or sale.get("SaleDate") or "")
+    finance = [t for t in total.get("Transactions") or []
+               if isinstance(t, dict) and t.get("TypeDescription") == "FINANCE"
+               and t.get("LoanAmount") and str(t.get("TxDate") or "") >= since]
+    vesting = _obj(total.get("LegalAndVestingData"))
+    comps = _obj(_obj(reports.get("SalesComparables")).get("Data"))
+    exported = _obj(_obj(_reports(found.get("export")).get("PropertyDetailExport")).get("Data"))
+    export = next((p for p in exported.get("PropertyData") or []
+                   if _obj(p).get("PropertyId") == found["property_id"]), {})
     filled.update(
         parcel_match=True, owner=bool(owner.get("OwnerNames")),
         mailing_address=bool(_obj(owner.get("MailingAddress")).get("StreetAddress")),
         assessor_value=bool(tax.get("MarketValue") or tax.get("AssessedValue")),
         last_sale=bool(sale.get("SaleDate") and sale.get("SalePrice")),
-        recorded_mortgage=bool(sale.get("FirstMortgageAmount")))
-    requests_ = follow_up_requests(row, property_id)
-    reports = {**_reports(lookup(requests_["core"])), **_reports(lookup(requests_["documents"]))}
-    result["statuses"] = {name: r.get("ReportStatus") for name, r in sorted(reports.items())}
-    total = _obj(_obj(reports.get("TotalViewReport")).get("Data"))
-    finance = [t for t in total.get("Transactions") or []
-               if isinstance(t, dict) and t.get("TypeDescription") == "FINANCE" and t.get("LoanAmount")]
-    vesting = _obj(total.get("LegalAndVestingData"))
-    comps = _obj(_obj(reports.get("SalesComparables")).get("Data"))
-    filled.update(
-        recorded_mortgage=filled["recorded_mortgage"] or bool(finance),
+        recorded_mortgage=bool(sale.get("FirstMortgageAmount") or finance),
+        open_mortgage=bool(export.get("FirstOpenLienMortgageAmount")),
+        estimated_balance=bool(export.get("FirstEstimatedOpenLienBalance")),
+        estimated_equity=bool(export.get("HomeEquityValue")),
         tax_delinquency=bool(_obj(_obj(total.get("TaxStatusData")).get("Taxes")).get("DelinquentBills")),
         foreclosure_record=_ready(reports, "ForeclosureReport"),
         vesting=bool(vesting.get("VestingName") and vesting.get("VestingDescription")),
@@ -264,7 +369,8 @@ def scorecard(cohort, lookup):
                             "datatree_only": sum(v and not o for v, o in zip(vendor, ours)),
                             "ours_only": sum(o and not v for v, o in zip(vendor, ours)),
                             "neither": sum(not v and not o for v, o in zip(vendor, ours))}
-        return {"leads": len(group), "fields": table}
+        return {"leads": len(group), "fields": table,
+                "identity": dict(collections.Counter(lead["identity"] for lead in group))}
 
     def split(key):
         return {value: tally([lead for lead in leads if lead[key] == value])
@@ -273,7 +379,8 @@ def scorecard(cohort, lookup):
     return {"mode": "internal_evaluation_only", "production_writes": False,
             "delete_by": DELETE_BY, "cohort": len(cohort), "scored": len(leads),
             "note": "Filled means the product returned a value, not that the value is "
-                    "verified, current or tied to the present owner.",
+                    "verified, current or tied to the present owner. Document images are "
+                    "counted as available or not; none are downloaded.",
             "overall": tally(leads), "by_county": split("county"), "by_lane": split("lane"),
             "leads": leads}
 
@@ -283,9 +390,9 @@ def ledger_lookup(output):
         raise PilotBlocked("No request ledger in the output directory; nothing to score")
     db = sqlite3.connect(Path(output) / "uat-ledger.sqlite", timeout=10)
 
-    def lookup(body):
+    def lookup(path, body):
         found = db.execute("SELECT response FROM requests WHERE fingerprint=? AND status='complete'",
-                           (fingerprint(REPORT_PATH, body),)).fetchone()
+                           (fingerprint(path, body),)).fetchone()
         return json.loads(found[0]) if found else None
     lookup.close = db.close
     return lookup
@@ -325,8 +432,12 @@ def main():
         sub = commands.add_parser(name)
         sub.add_argument("cohort", type=Path)
         sub.add_argument("--output", required=True, type=Path)
-    commands.choices["run"].add_argument("--limit", type=int)
-    commands.choices["run"].add_argument("--execute", action="store_true")
+    runner = commands.choices["run"]
+    runner.add_argument("--batch", type=int, default=DEFAULT_BATCH,
+                        help="most new leads to start in this invocation")
+    runner.add_argument("--credentials", type=Path,
+                        help="private KEY=VALUE file; default is the environment")
+    runner.add_argument("--execute", action="store_true")
     args = parser.parse_args()
 
     if args.command == "cohort":
@@ -338,21 +449,25 @@ def main():
         return
     cohort = validate_cohort(json.loads(args.cohort.read_text(encoding="utf-8")), 1, MAX_COHORT)
     if args.command == "run":
-        leads = cohort[:args.limit]
         if not args.execute:
-            print(canonical({"mode": "preview", "leads": len(leads),
-                             "maximum_requests": len(leads) * 3,
-                             "maximum_product_orders": len(leads) * (1 + len(CORE) + 1 + len(DOCUMENTS)),
+            batch = min(args.batch, len(cohort))
+            print(canonical({"mode": "preview", "new_leads_this_run": batch,
+                             "maximum_requests": batch * 5,
+                             "maximum_product_orders": batch * (4 + len(CORE) + len(DOCUMENTS)),
                              "production_writes": False, "conservative_delete_by": DELETE_BY}))
             return
-        client = BenchmarkClient(args.output, cohort, os.getenv("DATATREE_UAT_CLIENT_ID", ""),
-                                 os.getenv("DATATREE_UAT_CLIENT_SECRET", ""))
+        client_id, secret = (read_credentials(args.credentials) if args.credentials else
+                             (os.getenv("DATATREE_UAT_CLIENT_ID", ""),
+                              os.getenv("DATATREE_UAT_CLIENT_SECRET", "")))
+        client = BenchmarkClient(args.output, cohort, client_id, secret)
         try:
-            outcomes = run(client, args.limit)
+            outcomes = run(client, args.batch)
+            usage = client.usage()
         finally:
             client.close()
         print(canonical({"outcomes": collections.Counter(
-            o.split(":")[0] for o in outcomes.values()), "attempted": len(outcomes)}))
+            o.split(":")[0] for o in outcomes.values()), "leads_touched": len(outcomes),
+            "cohort": len(cohort), "ledger_requests": usage}))
         for outcome in sorted({o for o in outcomes.values() if o.startswith("blocked")}):
             print(outcome)
     card = write_scorecard(cohort, args.output)

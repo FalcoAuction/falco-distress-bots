@@ -128,6 +128,7 @@ def assess(row, response):
 
 class UatClient:
     COHORT_MIN = COHORT_MAX = MAX_PROPERTIES
+    RESULT_MESSAGES = ()
 
     def __init__(self, output, cohort, client_id, secret, *, session=None, today=None):
         validate_cohort(cohort, self.COHORT_MIN, self.COHORT_MAX)
@@ -186,6 +187,14 @@ class UatClient:
                                          allow_redirects=False)
         except requests.RequestException:
             raise PilotBlocked("UAT transport failure; no automatic retry") from None
+        if response.status_code == 400 and self.RESULT_MESSAGES:
+            # The vendor answers "nothing found" with HTTP 400; that is a result.
+            try:
+                message = response.json().get("Message")
+            except (ValueError, AttributeError):
+                message = None
+            if message in self.RESULT_MESSAGES:
+                return {"NoMatch": message}
         if response.status_code != 200:
             raise PilotBlocked("UAT HTTP " + str(response.status_code) + "; no automatic retry")
         try:

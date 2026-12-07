@@ -5,8 +5,9 @@ import unittest
 from unittest.mock import Mock
 
 from src.enrichment.datatree_benchmark import (
-    CORE, DOCUMENTS, FIELDS, BenchmarkClient, build_cohort, follow_up_requests, ledger_lookup,
-    run, scorecard, write_scorecard,
+    CORE, DOCUMENTS, EXPORT_PATH, FIELDS, NO_MATCH, BenchmarkClient, address_request,
+    build_cohort, format_variant, ledger_lookup, read_credentials, run, scorecard,
+    write_scorecard,
 )
 from src.enrichment.datatree_uat import PRODUCT, PilotBlocked, report_request
 
@@ -21,7 +22,7 @@ def staged(n, lane="tax", county="hamilton", route="research_hold", state="tn", 
         "pilot_review": {
             "lane": lane, "route": route, "county": county,
             "property_key": f"{state}|{county}|p:{n}", "owner_names": ["Example Owner"],
-            "asset": {"parcel": f"127M-A-{n:03d}", "address": f"{n} Main St"},
+            "asset": {"parcel": f"127M-A-{n:03d}", "address": f"{n} Main St, Chattanooga, TN"},
             "decider": {"name": "Example Owner"},
             "economics": {"value": 100000.0, "known_debt": [{"kind": debt}]}}}}
 
@@ -41,7 +42,8 @@ def core():
     ready = lambda name, data=None: {"ReportName": name, "ReportStatus": "Ready", "Data": data or {}}
     return {"Reports": [
         ready("TotalViewReport", {
-            "Transactions": [{"TypeDescription": "FINANCE", "LoanAmount": 50000}],
+            "Transactions": [{"TypeDescription": "FINANCE", "LoanAmount": 50000, "TxDate": "2021-05-01"},
+                             {"TypeDescription": "FINANCE", "LoanAmount": 70000, "TxDate": "2014-07-31"}],
             "LegalAndVestingData": {"VestingName": "Example Owner", "VestingDescription": "SINGLE"},
             "TaxStatusData": {"Taxes": {"DelinquentBills": [{"DelinquentBaseAmt": 10}]}}}),
         ready("SalesComparables", {"ComparableCount": 0}),
@@ -52,6 +54,16 @@ def core():
 def documents():
     return {"Reports": [{"ReportName": "LastTransferDocument", "ReportStatus": "Ready"},
                         {"ReportName": "LastFinanceDocument", "ReportStatus": "NotAvailable"}]}
+
+
+def export(property_id=555):
+    return {"Reports": [{"ReportName": "PropertyDetailExport", "ReportStatus": "Ready", "Data": {
+        "PropertyData": [{"PropertyId": property_id, "FirstOpenLienMortgageAmount": 50000,
+                          "FirstEstimatedOpenLienBalance": 41000}]}}]}
+
+
+def no_match():
+    return response({"StatusCode": 0, "Message": NO_MATCH}, 400)
 
 
 def response(body, status=200):
@@ -108,36 +120,88 @@ class RunTests(unittest.TestCase):
         self.client.token = "a.b.c"
         self.addCleanup(self.client.close)
 
-    def test_full_lead_orders_then_replays_without_network(self):
+    def full(self, row):
+        return [response(detail(row)), response(core()), response(documents()), response(export())]
+
+    def test_full_lead_uses_console_verified_shapes_then_replays_without_network(self):
         row = self.cohort[0]
-        self.session.post.side_effect = [response(detail(row)), response(core()), response(documents())]
-        self.assertEqual(run(self.client, 1), {row["id"]: "complete"})
-        bodies = [call.kwargs["json"] for call in self.session.post.call_args_list]
+        self.session.post.side_effect = self.full(row)
+        self.assertEqual(run(self.client, 1), {row["id"]: "exact_parcel"})
+        calls = self.session.post.call_args_list
+        bodies = [call.kwargs["json"] for call in calls]
         self.assertEqual(bodies[0], report_request(row))
-        self.assertEqual(bodies[1]["ProductNames"], CORE + ["ProcisionPremier"])
-        self.assertEqual((bodies[1]["SearchType"], bodies[1]["PropertyId"]), ("Property", 555))
+        self.assertEqual(bodies[1], {"ReferenceId": "bench-" + row["id"] + "-core", "SearchType": "Property",
+                                     "PropertyId": 555, "ProductNames": CORE + ["ProcisionPremier"]})
         self.assertEqual(bodies[2]["ProductNames"], DOCUMENTS)
-        self.assertEqual(run(self.client, 1), {row["id"]: "complete"})
-        self.assertEqual(self.session.post.call_count, 3)
+        self.assertTrue(calls[3].args[0].endswith(EXPORT_PATH))
+        self.assertEqual(bodies[3], {
+            "ReferenceId": "bench-" + row["id"] + "-mtg", "ProductNames": "PropertyDetailExport",
+            "AddOnProductNames": ["OpenMortgageExport"], "CountOnly": "false", "MaxReturn": 1,
+            "Filters": [{"FilterName": "PropertyId", "FilterOperator": "is", "FilterValues": ["555"]}]})
+        self.assertEqual(run(self.client, 0), {row["id"]: "exact_parcel"})
+        self.assertEqual(self.session.post.call_count, 4)
 
-    def test_unconfirmed_parcel_gets_no_follow_up_orders(self):
-        row = self.cohort[0]
-        wrong = detail(dict(row, apn="999Z-Z-999"))
-        self.session.post.side_effect = [response(wrong)]
-        self.assertEqual(run(self.client, 1), {row["id"]: "no_confirmed_parcel"})
-        self.assertEqual(self.session.post.call_count, 1)
+    def test_batch_limits_new_leads_and_later_runs_resume(self):
+        first, second, third = self.cohort
+        self.session.post.side_effect = self.full(first)
+        self.assertEqual(list(run(self.client, 1)), [first["id"]])
+        self.session.post.side_effect = self.full(second)
+        self.assertEqual(list(run(self.client, 1)), [first["id"], second["id"]])
+        self.assertEqual(self.session.post.call_count, 8)
+        self.assertEqual(self.client.usage(), {"complete": 8})
 
-    def test_transport_failure_stops_run_and_is_never_retried(self):
+    def test_vendor_no_match_is_a_result_and_the_run_continues(self):
         first, second = self.cohort[0], self.cohort[1]
-        self.session.post.side_effect = [response({}, 500)]
+        self.session.post.side_effect = [no_match(), no_match(), *self.full(second)]
+        outcomes = run(self.client, 2)
+        self.assertEqual(outcomes, {first["id"]: "no_match", second["id"]: "exact_parcel"})
+        self.assertEqual(self.session.post.call_args_list[1].kwargs["json"], address_request(first))
+        self.assertEqual(run(self.client, 0), outcomes)
+        self.assertEqual(self.session.post.call_count, 6)
+
+    def test_format_variant_found_by_address_gets_follow_ups(self):
+        row = self.cohort[0]
+        variant = detail(dict(row, apn=row["apn"][:-1]))
+        self.session.post.side_effect = [no_match(), response(variant), response(core()),
+                                         response(documents()), response(export())]
+        self.assertEqual(run(self.client, 1), {row["id"]: "parcel_format_variant"})
+        self.assertEqual(self.session.post.call_count, 5)
+
+    def test_address_hit_on_a_different_parcel_owner_or_county_is_refused(self):
+        row = dict(self.cohort[0], apn="081101  00011")
+        ok = detail(dict(row, apn="081101  0001"))
+        self.assertEqual(format_variant(row, ok), 555)
+        self.assertIsNone(format_variant(row, detail(dict(row, apn="D0-242N-E0-0083"))))
+        self.assertIsNone(format_variant(row, detail(row)))  # identical is the exact path's job
+        other_owner = detail(dict(row, apn="081101  0001"))
+        other_owner["Reports"][0]["Data"]["OwnerInformation"]["OwnerNames"] = "SOMEONE ELSE LLC"
+        self.assertIsNone(format_variant(row, other_owner))
+        self.assertIsNone(format_variant(row, detail(dict(row, apn="081101  0001", county_fips="47157"))))
+        self.assertIsNone(format_variant(row, {"LitePropertyList": [{}], "Reports": None}))
+
+    def test_address_lookup_needs_a_full_tennessee_street_address(self):
+        row = self.cohort[0]
+        self.assertIsNone(address_request(dict(row, address="3911 WINDYKE, Shelby County")))
+        self.assertIsNone(address_request(dict(row, address="Main St, Nashville, TN")))
+        self.assertEqual(address_request(dict(row, address="100 Henry Dr, Burns, TN 37029"))["FullAddress"],
+                         "100 Henry Dr, Burns, TN 37029")
+
+    def test_other_failures_stop_the_run_and_are_never_retried(self):
+        first, second = self.cohort[0], self.cohort[1]
+        self.session.post.side_effect = [response({"Message": "quota"}, 429)]
         outcomes = run(self.client)
         self.assertEqual(list(outcomes), [first["id"]])
-        self.assertTrue(outcomes[first["id"]].startswith("blocked: UAT HTTP 500"))
-        self.session.post.side_effect = [response(detail(second)), response(core()), response(documents())]
+        self.assertTrue(outcomes[first["id"]].startswith("blocked: UAT HTTP 429"))
+        self.session.post.side_effect = self.full(second)
         outcomes = run(self.client, 2)
         self.assertTrue(outcomes[first["id"]].startswith("blocked: Prior request unresolved"))
-        self.assertEqual(outcomes[second["id"]], "complete")
-        self.assertEqual(self.session.post.call_count, 4)
+        self.assertEqual(outcomes[second["id"]], "exact_parcel")
+        self.assertEqual(self.session.post.call_count, 5)
+
+    def test_other_http_400_is_still_a_failure(self):
+        self.session.post.side_effect = [response({"Message": "Request doesnot contain ClientCallBackUrl"}, 400)]
+        outcome = run(self.client, 1)[self.cohort[0]["id"]]
+        self.assertTrue(outcome.startswith("blocked: UAT HTTP 400"))
 
     def test_outside_cohort_is_refused(self):
         with self.assertRaises(PilotBlocked):
@@ -145,31 +209,51 @@ class RunTests(unittest.TestCase):
         self.session.post.assert_not_called()
 
     def test_scorecard_counts_fill_against_ours(self):
-        row = self.cohort[0]
-        self.session.post.side_effect = [response(detail(row)), response(core()), response(documents())]
-        run(self.client, 1)
+        first, second = self.cohort[0], self.cohort[1]
+        self.session.post.side_effect = [*self.full(first), no_match(), no_match()]
+        run(self.client, 2)
         card = write_scorecard(self.cohort, self.temp.name)
-        self.assertEqual((card["cohort"], card["scored"]), (3, 1))
+        self.assertEqual((card["cohort"], card["scored"]), (3, 2))
+        self.assertEqual(card["overall"]["identity"], {"exact_parcel": 1, "no_match": 1})
         fields = card["overall"]["fields"]
         self.assertEqual(set(fields), set(FIELDS))
         for name in ("parcel_match", "owner", "mailing_address", "assessor_value", "last_sale",
-                     "recorded_mortgage", "tax_delinquency", "vesting", "deed_image"):
+                     "recorded_mortgage", "open_mortgage", "estimated_balance", "tax_delinquency",
+                     "vesting", "deed_image"):
             self.assertEqual(fields[name]["datatree"], 1, name)
         for name in ("avm", "comparable_sales", "foreclosure_record", "listing", "finance_image",
-                     "phone", "current_payoff"):
+                     "estimated_equity", "phone", "current_payoff"):
             self.assertEqual(fields[name]["datatree"], 0, name)
         self.assertEqual(fields["recorded_mortgage"]["datatree_only"], 1)
-        self.assertEqual(fields["tax_delinquency"]["datatree_only"], 0)
-        self.assertEqual(card["by_county"]["hamilton"]["leads"], 1)
+        self.assertEqual(fields["tax_delinquency"]["ours_only"], 1)
+        self.assertEqual(card["by_county"]["hamilton"]["leads"], 2)
         self.assertFalse(card["production_writes"])
         self.assertTrue((Path(self.temp.name) / "benchmark-leads.csv").is_file())
 
+    def test_prior_owner_loan_is_not_counted_as_a_recorded_mortgage(self):
+        row = self.cohort[0]
+        old = core()
+        old["Reports"][0]["Data"]["Transactions"].pop(0)
+        self.session.post.side_effect = [response(detail(row)), response(old),
+                                         response(documents()), response(export())]
+        run(self.client, 1)
+        fields = write_scorecard(self.cohort, self.temp.name)["overall"]["fields"]
+        self.assertEqual(fields["recorded_mortgage"]["datatree"], 0)
+
     def test_scorecard_skips_leads_never_requested(self):
-        self.assertEqual(scorecard(self.cohort, lambda body: None)["scored"], 0)
+        self.assertEqual(scorecard(self.cohort, lambda path, body: None)["scored"], 0)
 
     def test_score_without_ledger_is_blocked(self):
         with tempfile.TemporaryDirectory() as empty, self.assertRaises(PilotBlocked):
             ledger_lookup(empty)
+
+    def test_credentials_file_is_parsed_without_echo(self):
+        path = Path(self.temp.name) / "creds.env"
+        path.write_text("# note\nDATATREE_UAT_CLIENT_ID = " + CLIENT_ID +
+                        "\nDATATREE_UAT_CLIENT_SECRET=\"" + SECRET + "\"\n", encoding="utf-8")
+        self.assertEqual(read_credentials(path), (CLIENT_ID, SECRET))
+        path.write_text("DATATREE_UAT_CLIENT_ID=\n", encoding="utf-8")
+        self.assertEqual(read_credentials(path), ("", ""))
 
 
 if __name__ == "__main__":
