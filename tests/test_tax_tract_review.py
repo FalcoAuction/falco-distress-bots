@@ -215,6 +215,24 @@ class ShelbyBotTests(unittest.TestCase):
         self.assertEqual(gone[0]["raw_patch"][STATUS_KEY]["removed_on"], "2026-11-23")
         self.assertEqual(gone[0]["raw_patch"][CARD_KEY]["route"], "removed")
 
+    def test_detail_read_before_mailing_was_kept_is_reread_once_on_any_route(self):
+        row = shelby_row()
+        row["raw_payload"][CARD_KEY] = {"route": "research_hold", "reviewed_by": "shelby_tax_sale"}
+        current = {"row-1": {"trustee_sale_date": "2027-04-13", "source_url": row["source_url"], "raw_payload": row["raw_payload"]}}
+        bot, client = ShelbyTaxSaleBot(), MagicMock()
+        page = ('<span>Parcel ID:</span>D0222   00514C<span>Primary Owner</span>HERIN JOHN B &amp; TINA'
+                '<span>Mailing Address</span>10 OAK ST MEMPHIS TN 38103'
+                '<span>Total Balance</span>$80,000.00<span>Tax Sale ID:</span>TS2302')
+        bot.fetch = MagicMock(return_value=MagicMock(ok=True, text=page))
+        day = date.fromisoformat(row["raw_payload"]["trustee_detail"]["checked_on"])
+        self.assertEqual(bot._refresh_details(client, [row], current, day), ["row-1"])
+        self.assertEqual(row["raw_payload"]["mailing_address"], "10 OAK ST MEMPHIS TN 38103")
+        sent = client.rpc.call_args.args[1]["p_rows"][0]["raw_patch"]
+        self.assertEqual(sent["mailing_address"], "10 OAK ST MEMPHIS TN 38103")
+        self.assertEqual(bot._refresh_details(client, [row], current, day), [])
+        from src.bots._property_lane import _mailing
+        self.assertEqual(_mailing(row["raw_payload"]), ("10 OAK ST MEMPHIS TN 38103", "TN"))
+
     def test_balance_refresh_keeps_the_prior_balance_and_flags_an_unconfirmed_page(self):
         row = shelby_row()
         row["raw_payload"][CARD_KEY] = {"route": "first_trace_review", "reviewed_by": "shelby_tax_sale"}
