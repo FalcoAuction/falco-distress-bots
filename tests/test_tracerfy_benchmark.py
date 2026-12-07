@@ -103,6 +103,13 @@ class RunTests(unittest.TestCase):
         run(self.client, self.out, wait=lambda s: None)
         self.assertEqual([c.args[0] for c in self.session.request.call_args_list].count("POST"), 1)
 
+    def test_job_missing_from_the_queue_list_is_collected_directly(self):
+        self.session.request.side_effect = [
+            reply({"balance": 100}), reply({"queue_id": 7}), reply([{"id": 3, "pending": False}]),
+            reply([self.hit(self.plan[0], primary_phone="5551112222")]), reply({"balance": 99})]
+        run(self.client, self.out, wait=lambda s: None)
+        self.assertEqual(funnel(self.out)["overall"]["phone"], 1)
+
     def test_refuses_without_a_credit_for_every_row(self):
         self.session.request.side_effect = [reply({"balance": 1})]
         with self.assertRaises(TraceBlocked):

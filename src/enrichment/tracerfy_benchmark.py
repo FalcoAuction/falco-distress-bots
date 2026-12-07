@@ -192,7 +192,7 @@ class Tracerfy:
         for queue in self._call("GET", "/v1/api/queues/") or []:
             if _obj(queue).get("id") == queue_id:
                 return bool(queue.get("pending"))
-        return True
+        return None  # not listed: the caller asks for the results directly
 
     def results(self, queue_id):
         records = self._call("GET", "/v1/api/queue/%d" % queue_id)
@@ -229,13 +229,18 @@ def run(client, output, wait=time.sleep, max_polls=20, check_identity=True):
         state_file.write_text(json.dumps(state), encoding="utf-8")
     if state.get("queue_id") is None:
         raise TraceBlocked("An earlier submit did not finish; check the account before resubmitting")
+    records = None
     for _ in range(max_polls):
-        if not client.pending(state["queue_id"]):
-            break
+        listed = client.pending(state["queue_id"])
+        if listed is not True:
+            records = client.results(state["queue_id"])
+            # An unlisted job with no rows yet may still be running; a listed,
+            # finished job with no rows is a real zero-hit result.
+            if records or listed is False:
+                break
         wait(25)  # the queue list allows one request per 20 seconds
     else:
         raise TraceBlocked("Trace still pending; run again later to collect results")
-    records = client.results(state["queue_id"])
     if check_identity:
         known = {match_key(row) for row in rows}
         records = [r for r in records if isinstance(r, dict) and match_key(r) in known]
