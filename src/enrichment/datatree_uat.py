@@ -40,9 +40,15 @@ def parcel_key(value):
     return re.sub(r"[\s.-]", "", str(value or "")).upper()
 
 
-def validate_cohort(cohort):
-    if not isinstance(cohort, list) or len(cohort) != MAX_PROPERTIES:
-        raise PilotBlocked("Exactly five explicit control properties are required")
+def fingerprint(path, body):
+    return hashlib.sha256(canonical([path, body]).encode()).hexdigest()
+
+
+def validate_cohort(cohort, minimum=MAX_PROPERTIES, maximum=MAX_PROPERTIES):
+    if not isinstance(cohort, list) or not minimum <= len(cohort) <= maximum:
+        raise PilotBlocked("Exactly five explicit control properties are required"
+                           if minimum == maximum == MAX_PROPERTIES else
+                           "Cohort size is outside the allowed range")
     ids, parcels = set(), set()
     for row in cohort:
         if not isinstance(row, dict):
@@ -121,8 +127,10 @@ def assess(row, response):
 
 
 class UatClient:
+    COHORT_MIN = COHORT_MAX = MAX_PROPERTIES
+
     def __init__(self, output, cohort, client_id, secret, *, session=None, today=None):
-        validate_cohort(cohort)
+        validate_cohort(cohort, self.COHORT_MIN, self.COHORT_MAX)
         self.today = today or datetime.now(timezone.utc).date()
         if self.today >= ACCESS_END:
             raise PilotBlocked("Conservative UAT access window ended; obtain written extension")
@@ -195,13 +203,13 @@ class UatClient:
     def _once(self, path, body, product, limit):
         if datetime.now(timezone.utc).date() >= ACCESS_END:
             raise PilotBlocked("UAT access window ended; cached results remain restricted")
-        fingerprint = hashlib.sha256(canonical([path, body]).encode()).hexdigest()
+        fp = fingerprint(path, body)
         # Reserve before the request; an interrupted/uncertain request cannot be
         # repeated automatically, even by a second process or after restart.
         self.db.execute("BEGIN IMMEDIATE")
         try:
             previous = self.db.execute("SELECT status,response FROM requests WHERE fingerprint=?",
-                                       (fingerprint,)).fetchone()
+                                       (fp,)).fetchone()
             if previous:
                 self.db.commit()
                 if previous[0] == "complete":
@@ -211,7 +219,7 @@ class UatClient:
             if used >= limit:
                 raise PilotBlocked("Local pilot request cap reached")
             self.db.execute("INSERT INTO requests VALUES (?,?, 'reserved', NULL, ?)",
-                            (fingerprint, product, datetime.now(timezone.utc).isoformat()))
+                            (fp, product, datetime.now(timezone.utc).isoformat()))
             self.db.commit()
         except BaseException:
             self.db.rollback()
@@ -220,11 +228,11 @@ class UatClient:
             result = self._post(path, body)
         except PilotBlocked:
             with self.db:
-                self.db.execute("UPDATE requests SET status='failed' WHERE fingerprint=?", (fingerprint,))
+                self.db.execute("UPDATE requests SET status='failed' WHERE fingerprint=?", (fp,))
             raise
         with self.db:
             self.db.execute("UPDATE requests SET status='complete',response=? WHERE fingerprint=?",
-                            (canonical(result), fingerprint))
+                            (canonical(result), fp))
         return result
 
     def coverage(self):
