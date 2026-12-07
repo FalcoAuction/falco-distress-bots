@@ -129,6 +129,7 @@ def assess(row, response):
 class UatClient:
     COHORT_MIN = COHORT_MAX = MAX_PROPERTIES
     RESULT_MESSAGES = ()
+    TIMEOUT = (10, 45)
 
     def __init__(self, output, cohort, client_id, secret, *, session=None, today=None):
         validate_cohort(cohort, self.COHORT_MIN, self.COHORT_MAX)
@@ -183,7 +184,7 @@ class UatClient:
             headers["Authorization"] = "Bearer " + self.token
         try:
             response = self.session.post(UAT + path, params={"Ver": "1.0"},
-                                         json=body, headers=headers, timeout=(10, 45),
+                                         json=body, headers=headers, timeout=self.TIMEOUT,
                                          allow_redirects=False)
         except requests.RequestException:
             raise PilotBlocked("UAT transport failure; no automatic retry") from None

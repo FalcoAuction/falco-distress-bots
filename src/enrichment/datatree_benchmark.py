@@ -250,6 +250,9 @@ class BenchmarkClient(UatClient):
     COHORT_MIN, COHORT_MAX = 1, MAX_COHORT
     RESULT_MESSAGES = (NO_MATCH,)
     PAUSE_SECONDS = 1.0
+    # UAT answers in 5 to 25 seconds and an address search ran past 45; a timeout
+    # burns the request for good under the no-retry rule, so wait longer instead.
+    TIMEOUT = (10, 180)
 
     def _token_expiring(self):
         # Read the expiry claim only to decide when to sign in again; never log it.
