@@ -255,6 +255,27 @@ class RunTests(unittest.TestCase):
                                                         "open_mortgage", "estimated_balance")))
         self.assertEqual((card["overall"]["tested"], card["overall"]["matched"]), (1, 1))
 
+    def test_export_and_value_only_orders_two_products_and_scores_the_value(self):
+        row = self.cohort[0]
+        self.client.SKIP = ("core", "documents")
+        value = {"Reports": [{"ReportName": "ProcisionPremier", "ReportStatus": "Ready", "Data": {}}]}
+        self.session.post.side_effect = [response(detail(row)), response(value), response(export())]
+        self.assertEqual(run(self.client, 1), {row["id"]: "exact_parcel"})
+        bodies = [call.kwargs["json"] for call in self.session.post.call_args_list]
+        self.assertEqual(bodies[1]["ProductNames"], ["ProcisionPremier"])
+        self.assertEqual(bodies[1]["ReferenceId"], "bench-" + row["id"] + "-avm")
+        lead = write_scorecard(self.cohort, self.temp.name)["leads"][0]
+        self.assertTrue(lead["filled"]["avm"] and lead["filled"]["estimated_balance"])
+        self.assertFalse(lead["filled"]["vesting"])
+
+    def test_reduced_mode_never_reorders_a_lead_whose_core_reports_are_in_the_ledger(self):
+        row = self.cohort[0]
+        self.session.post.side_effect = self.full(row)
+        run(self.client, 1)
+        self.client.SKIP = ("core", "documents")
+        self.assertEqual(run(self.client, 0), {row["id"]: "exact_parcel"})
+        self.assertEqual(self.session.post.call_count, 4)
+
     def test_address_lookup_needs_a_full_tennessee_street_address(self):
         row = self.cohort[0]
         self.assertIsNone(address_request(dict(row, address="3911 WINDYKE, Shelby County")))
@@ -281,12 +302,12 @@ class RunTests(unittest.TestCase):
 
     def test_documents_can_be_left_for_a_later_pass(self):
         row = self.cohort[0]
-        self.client.SKIP = ("documents",)
+        self.client.SKIP = ("avm", "documents")
         self.session.post.side_effect = [response(detail(row)), response(core()), response(export())]
         run(self.client, 1)
         card = write_scorecard(self.cohort, self.temp.name)
         self.assertEqual(card["overall"]["documents_checked"], 0)
-        self.client.SKIP = ()
+        self.client.SKIP = ("avm",)
         self.session.post.side_effect = [response(documents())]
         run(self.client, 0)
         card = write_scorecard(self.cohort, self.temp.name)

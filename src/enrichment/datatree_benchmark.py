@@ -155,6 +155,9 @@ def follow_up_requests(row, property_id):
     base = {"SearchType": "Property", "PropertyId": property_id}
     return {"core": (REPORT_PATH, {**base, "ProductNames": CORE + [avm_product(row)],
                                    "ReferenceId": reference + "-core"}),
+            # The value model alone, for when the other core reports are refused.
+            "avm": (REPORT_PATH, {**base, "ProductNames": [avm_product(row)],
+                                  "ReferenceId": reference + "-avm"}),
             "export": (EXPORT_PATH, {
                 "ReferenceId": reference + "-mtg", "ProductNames": "PropertyDetailExport",
                 "AddOnProductNames": ["OpenMortgageExport"], "CountOnly": "false", "MaxReturn": 1,
@@ -266,7 +269,7 @@ def capped_property(row, response, fetch, need_owner):
     return ("exact_parcel" if ours in theirs else "parcel_format_variant"), detail, answer
 
 
-def walk(row, fetch, skip=()):
+def walk(row, fetch, skip=(), have=None):
     """Every request for one lead, in order. fetch(path, body, label) returns a response
     or None when it has none; both the live run and the offline scorer drive this."""
     found = {"identity": "not_requested", "property_id": None, "detail": {}, "capped": []}
@@ -303,7 +306,10 @@ def walk(row, fetch, skip=()):
     if found["property_id"] is None:
         return found
     for label, (path, body) in follow_up_requests(row, found["property_id"]).items():
-        if label not in skip and label not in found:
+        if label in found or (label == "avm" and found.get("core") is not None):
+            continue
+        # A core answer already in the ledger is replayed, never reordered as the value model.
+        if label not in skip or (label == "core" and have is not None and have(path, body)):
             found[label] = fetch(path, body, label)
             found["capped"] += disallowed(found[label])
     return found
@@ -323,7 +329,7 @@ class BenchmarkClient(UatClient):
     COHORT_MIN, COHORT_MAX = 1, MAX_COHORT
     RESULT_MESSAGES = (NO_MATCH,)
     PAUSE_SECONDS = 1.0
-    SKIP = ()  # follow-up labels to leave for a later pass, e.g. ("documents",)
+    SKIP = ("avm",)  # follow-up labels left out; "avm" duplicates the value model inside "core"
     # UAT answers in 5 to 25 seconds and an address search ran past 45; a timeout
     # burns the request for good under the no-retry rule, so wait longer instead.
     TIMEOUT = (10, 180)
@@ -354,7 +360,7 @@ class BenchmarkClient(UatClient):
     def run_lead(self, row):
         if row not in self.cohort:
             raise PilotBlocked("Property is outside the benchmark cohort")
-        return walk(row, self.order, self.SKIP)
+        return walk(row, self.order, self.SKIP, self.is_cached)
 
     def usage(self):
         return dict(self.db.execute("SELECT status, count(*) FROM requests GROUP BY status"))
@@ -419,7 +425,8 @@ def score_lead(row, lookup):
     sale = _obj(detail.get("LastMarketSaleInformation"))
     tax = _obj(detail.get("TaxInformation"))
     owner = _obj(detail.get("OwnerInformation"))
-    reports = {**_reports(found.get("core")), **_reports(found.get("documents"))}
+    reports = {**_reports(found.get("avm")), **_reports(found.get("core")),
+               **_reports(found.get("documents"))}
     result["statuses"] = {name: r.get("ReportStatus") for name, r in sorted(reports.items())}
     total = _obj(_obj(reports.get("TotalViewReport")).get("Data"))
     # A loan recorded before the last sale belongs to a prior owner; do not count it.
@@ -544,6 +551,8 @@ def main():
                         help="private KEY=VALUE file; default is the environment")
     runner.add_argument("--skip-documents", action="store_true",
                         help="leave the deed and mortgage image check for a later pass")
+    runner.add_argument("--export-and-value-only", action="store_true",
+                        help="order only the mortgage export and the value model")
     runner.add_argument("--execute", action="store_true")
     args = parser.parse_args()
 
@@ -567,7 +576,8 @@ def main():
                              (os.getenv("DATATREE_UAT_CLIENT_ID", ""),
                               os.getenv("DATATREE_UAT_CLIENT_SECRET", "")))
         client = BenchmarkClient(args.output, cohort, client_id, secret)
-        client.SKIP = ("documents",) if args.skip_documents else ()
+        client.SKIP = (("core", "documents") if args.export_and_value_only else
+                       ("avm", "documents") if args.skip_documents else ("avm",))
         try:
             outcomes = run(client, args.batch)
             usage = client.usage()
