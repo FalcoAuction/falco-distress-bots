@@ -220,6 +220,52 @@ def disallowed(response):
                   if isinstance(r, dict) and r.get("ReportStatus") == "Disallowed")
 
 
+def _iso(value):
+    text = str(value or "")
+    return text[:4] + "-" + text[4:6] + "-" + text[6:8] if re.fullmatch(r"\d{8}", text) else text
+
+
+def capped_property(row, response, fetch, need_owner):
+    """The property behind a refused detail order, confirmed from the mortgage export.
+
+    A refused PropertyDetailReport still names the one property the vendor resolved the
+    search to. The export for that property carries its parcel numbers, county and
+    owners, so the same rule as format_variant decides whether it is ours. Returns
+    (identity, detail, export response) or None; detail is rebuilt from the export in
+    the shape the scorer reads.
+    """
+    reports = _obj(response).get("Reports") or []
+    refused = _obj(reports[0]) if len(reports) == 1 else {}
+    pid = refused.get("PropertyId")
+    if refused.get("ReportStatus") != "Disallowed" or not isinstance(pid, int) or pid <= 0:
+        return None
+    path, body = follow_up_requests(row, pid)["export"]
+    answer = fetch(path, body, "export")
+    data = _obj(_obj(_reports(answer).get("PropertyDetailExport")).get("Data"))
+    prop = next((_obj(p) for p in data.get("PropertyData") or [] if _obj(p).get("PropertyId") == pid), None)
+    if prop is None:
+        return None
+    ours = parcel_key(row["apn"])
+    theirs = {parcel_key(prop.get(k)) for k in ("APNFormatted", "APNUnformatted", "AlternateAPN")}
+    same = any(len(t) >= 7 and len(ours) >= 7 and (t in ours or ours in t) for t in theirs)
+    if str(prop.get("Fipscode") or "").zfill(5) != row["county_fips"] or not same:
+        return None
+    if need_owner and not _owner_tokens(prop.get("OwnersAll")) & _owner_tokens(row["expected_owner"]):
+        return None
+    detail = {
+        "SubjectProperty": {"PropertyId": pid},
+        "OwnerInformation": {"OwnerNames": prop.get("OwnersAll"),
+                             "MailingAddress": {"StreetAddress": prop.get("MailingStreetAddress")
+                                                or prop.get("MailingFullAddress")}},
+        "TaxInformation": {"MarketValue": prop.get("MarketValue") or prop.get("MktTotalValue"),
+                           "AssessedValue": prop.get("AssdTotalValue")},
+        "LastMarketSaleInformation": {"SaleDate": _iso(prop.get("LMSSaleDate")),
+                                      "RecordingDate": _iso(prop.get("LMSRecordingDate")),
+                                      "SalePrice": float(prop.get("LMSSalePrice") or 0) or None,
+                                      "FirstMortgageAmount": float(prop.get("LMSFirstMtgAmount") or 0) or None}}
+    return ("exact_parcel" if ours in theirs else "parcel_format_variant"), detail, answer
+
+
 def walk(row, fetch, skip=()):
     """Every request for one lead, in order. fetch(path, body, label) returns a response
     or None when it has none; both the live run and the offline scorer drive this."""
@@ -228,10 +274,14 @@ def walk(row, fetch, skip=()):
     if first is None:
         return found
     if disallowed(first):
-        # Never tested, so not a miss; and an address lookup would be refused too.
-        found.update(identity="order_cap", capped=disallowed(first))
-        return found
-    if assess(row, first).get("parcel_match"):
+        found["capped"] = disallowed(first)
+        via = capped_property(row, first, fetch, need_owner=False)
+        if via is None:
+            # Never tested, so not a miss; and an address lookup would be refused too.
+            found["identity"] = "order_cap"
+            return found
+        found.update(identity=via[0], detail=via[1], export=via[2], via="refused_detail")
+    elif assess(row, first).get("parcel_match"):
         found.update(identity="exact_parcel", detail=_detail(first))
     elif format_variant(row, first, need_owner=False):
         # The parcel search found it, printed with different padding (Davidson does this).
@@ -241,15 +291,19 @@ def walk(row, fetch, skip=()):
         body = address_request(row)
         second = fetch(REPORT_PATH, body, "address") if body else None
         if disallowed(second):
-            found.update(identity="order_cap", capped=disallowed(second))
-            return found
-        if second is not None and format_variant(row, second):
+            found["capped"] = disallowed(second)
+            via = capped_property(row, second, fetch, need_owner=True)
+            if via is None:
+                found["identity"] = "order_cap"
+                return found
+            found.update(identity="parcel_format_variant", detail=via[1], export=via[2], via="refused_detail")
+        elif second is not None and format_variant(row, second):
             found.update(identity="parcel_format_variant", detail=_detail(second))
     found["property_id"] = _property_id(found["detail"])
     if found["property_id"] is None:
         return found
     for label, (path, body) in follow_up_requests(row, found["property_id"]).items():
-        if label not in skip:
+        if label not in skip and label not in found:
             found[label] = fetch(path, body, label)
             found["capped"] += disallowed(found[label])
     return found
@@ -324,7 +378,9 @@ def run(client, batch=DEFAULT_BATCH):
             before = client.usage().get("complete", 0)
             found = client.run_lead(row)
             outcomes[row["id"]] = found["identity"]
-            if found["capped"] and client.usage().get("complete", 0) > before:
+            # The detail report's cap is worked around; any other refusal still stops the run.
+            stuck = found["identity"] == "order_cap" or set(found["capped"]) - {PRODUCT}
+            if stuck and client.usage().get("complete", 0) > before:
                 outcomes[row["id"]] += " (order allotment reached: " + ", ".join(
                     sorted(set(found["capped"]))) + ")"
                 break

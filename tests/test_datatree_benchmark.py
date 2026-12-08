@@ -229,6 +229,32 @@ class RunTests(unittest.TestCase):
         card = write_scorecard(self.cohort, self.temp.name)["overall"]
         self.assertEqual((card["leads"], card["tested"], card["matched"]), (2, 1, 1))
 
+    def test_refused_detail_that_names_the_property_is_confirmed_from_the_export(self):
+        first, second = self.cohort[0], self.cohort[1]
+        refused = {"Reports": [{"ReportName": PRODUCT, "ReportStatus": "Disallowed", "PropertyId": 555,
+                                "Message": "You have reached your maximum allotment"}]}
+
+        def exported(row, **change):
+            prop = {"PropertyId": 555, "APNFormatted": row["apn"], "Fipscode": row["county_fips"],
+                    "OwnersAll": row["expected_owner"], "MailingFullAddress": "1 MAIN ST", "MarketValue": 200000,
+                    "LMSSaleDate": "20190110", "LMSSalePrice": "150000.00",
+                    "FirstOpenLienMortgageAmount": 100000, "FirstEstimatedOpenLienBalance": 90000, **change}
+            return {"Reports": [{"ReportName": "PropertyDetailExport", "ReportStatus": "Ready",
+                                 "Data": {"PropertyData": [prop]}}]}
+        self.session.post.side_effect = [response(refused), response(exported(first)), response(core()),
+                                         response(documents()),
+                                         response(refused), response(exported(second, APNFormatted="999-99-999"))]
+        outcomes = run(self.client, 3)
+        self.assertEqual(outcomes[first["id"]], "exact_parcel")
+        # A property the export does not tie to our parcel stays untested, and the run stops.
+        self.assertTrue(outcomes[second["id"]].startswith("order_cap"))
+        self.assertEqual(self.session.post.call_count, 6)
+        card = write_scorecard(self.cohort, self.temp.name)
+        lead = next(l for l in card["leads"] if l["id"] == first["id"])
+        self.assertTrue(all(lead["filled"][k] for k in ("owner", "mailing_address", "assessor_value", "last_sale",
+                                                        "open_mortgage", "estimated_balance")))
+        self.assertEqual((card["overall"]["tested"], card["overall"]["matched"]), (1, 1))
+
     def test_address_lookup_needs_a_full_tennessee_street_address(self):
         row = self.cohort[0]
         self.assertIsNone(address_request(dict(row, address="3911 WINDYKE, Shelby County")))
