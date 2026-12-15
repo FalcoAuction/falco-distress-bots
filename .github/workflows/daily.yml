@@ -70,6 +70,9 @@ jobs:
       # Tracerfy instant trace (tracerfy_skip_trace_bot). Parked while
       # FALCO_PAID_DATA_ENABLED is 0; fails closed without the secret.
       FALCO_TRACERFY_API_KEY: ${{ secrets.FALCO_TRACERFY_API_KEY }}
+      # RealEstateAPI property record (realestateapi_property_bot). Parked
+      # while FALCO_PAID_DATA_ENABLED is 0; fails closed without the secret.
+      FALCO_REALESTATEAPI_KEY: ${{ secrets.FALCO_REALESTATEAPI_KEY }}
 
       # ===== Register of Deeds subscriptions (mtn_lis_pendens_rod) =====
       # Earliest foreclosure signal (60-120 days ahead). The bot reports

@@ -138,6 +138,7 @@ from . import shelby_free_chain_bot
 from . import free_county_completion_bot
 from . import middle_tn_skiptrace_bot
 from . import tracerfy_skip_trace_bot
+from . import realestateapi_property_bot
 from . import enformion_skip_trace_bot
 from . import middle_tn_twilio_lookup_bot
 from . import auto_promoter_bot
@@ -354,6 +355,9 @@ NEW_BOTS = [
     # HMDA's mortgage_signal); skip-trace before Twilio lookup (validates
     # the new phones); auto-promoter LAST (sees fully-enriched leads).
     ("hmda_enricher", hmda_enricher_bot.run),
+    # Paid, parked with FALCO_PAID_DATA_ENABLED: recorded loans for leads no
+    # free source covers. Runs first so the amortizer reads its result.
+    ("realestateapi_property", realestateapi_property_bot.run),
     ("mortgage_amortizer", mortgage_amortizer_bot.run),
     # mortgage_estimator runs LAST in the mortgage chain so HMDA +
     # amortizer + nashville_ledger_extracted get first crack at

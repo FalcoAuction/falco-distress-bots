@@ -19,6 +19,7 @@ PAID_BOTS = frozenset({
     "middle_tn_dial_probe",     # Twilio
     "boat_owner_skiptrace",     # Enformion, marina-lien boat owners
     "decision_engine",         # OpenAI lead grading
+    "realestateapi_property",   # RealEstateAPI property record (recorded loans, value)
 })
 
 
