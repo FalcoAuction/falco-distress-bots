@@ -135,7 +135,13 @@ def vendor_loan(pm: Any) -> Optional[Dict[str, Any]]:
     Only an open loan that carries its recording reference (instrument, or
     book and page), an amount and a recording date counts: without the
     reference it is a vendor's figure, not a citation of a recorded document.
-    The first-position loan is used; with no position given, the latest."""
+    The first-position loan is used; with no position given, the latest.
+
+    A first loan that cannot be the debt behind a foreclosure is refused
+    whole (None): under $10,000, under 5% of the vendor's value estimate, or
+    recorded more than 25 years ago. Those are small liens or long-paid loans
+    filed as "first", and a balance built on one would show false equity.
+    Every other open loan on the record is returned as a junior lien."""
     record = pm.get("realestateapi_property") if isinstance(pm, dict) else None
     loans = record.get("loans") if isinstance(record, dict) and record.get("outcome") == "hit" else None
     found = []
@@ -153,11 +159,17 @@ def vendor_loan(pm: Any) -> Optional[Dict[str, Any]]:
         return None
     first = [f for f in found if str(f[0].get("position") or "").lower().startswith(("first", "1"))]
     m, amount, day = max(first or found, key=lambda f: f[2])
+    value = _to_float(record.get("vendor_estimated_value"))
+    age = _years_elapsed(day)
+    if amount < 10000 or (value and amount < 0.05 * value) or (age is not None and age > 25):
+        return None
+    juniors = [{"amount": a, "recorded": d, "instrument": j["instrument"]} for j, a, d in found if j is not m]
     label = f"RealEstateAPI property record: deed of trust {m['instrument']}, recorded {day}"
     if m.get("lender"):
         label += f", {m['lender']}"
     return {"original_principal": amount, "loan_date": day, "source_label": label, "source_url": None,
-            "recorded_loans_on_card": len(found), "rate_pct": _to_float(m.get("rate_pct"))}
+            "recorded_loans_on_card": len(found), "rate_pct": _to_float(m.get("rate_pct")),
+            "junior_liens": juniors}
 
 
 def _resolve_origination(pm: Dict[str, Any], raw: Any = None) -> Dict[str, Any]:
@@ -378,6 +390,12 @@ class MortgageAmortizerBot(BotBase):
                             years_elapsed,
                         )
 
+                        # Other open recorded loans count at their full original
+                        # amount: no schedule is assumed for a second lien.
+                        juniors = origination.get("junior_liens") or []
+                        junior_total = sum(j["amount"] for j in juniors)
+                        current_balance += junior_total
+
                         avm = _to_float(lead.get("property_value"))
                         equity = (avm - current_balance) if avm else None
 
@@ -399,9 +417,13 @@ class MortgageAmortizerBot(BotBase):
                                 loan_date=origination["loan_date"], source_label=origination["source_label"],
                                 source_url=origination.get("source_url"),
                                 recorded_loans_on_card=origination["recorded_loans_on_card"], is_estimate=True,
+                                junior_liens=juniors, junior_liens_total=round(junior_total, 2),
+                                first_loan_balance=round(current_balance - junior_total, 2),
                                 basis=("Scheduled balance of the recorded original loan at "
                                        + ("its recorded rate" if origination["method"].endswith("recorded_rate")
                                           else "the average 30-year rate for its year")
+                                       + (f", plus {len(juniors)} later recorded loan(s) at the original amount"
+                                          if juniors else "")
                                        + ". Not a payoff: a loan in default usually owes more."))
                         amortized += 1
 

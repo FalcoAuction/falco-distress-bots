@@ -213,6 +213,20 @@ class BalanceTests(unittest.TestCase):
                     {"realestateapi_property": "text"}):
             self.assertIsNone(am.vendor_loan(odd))
 
+    def test_other_open_loans_come_back_as_junior_liens(self):
+        loan = am.vendor_loan(self.meta())
+        self.assertEqual(loan["junior_liens"], [{"amount": 40000.0, "recorded": "2023-02-01", "instrument": "book 12 page 34"}])
+
+    def test_a_first_loan_that_cannot_be_the_foreclosed_debt_is_refused(self):
+        def first(amount, day, value=410000):
+            return self.meta(estimatedValue=value, currentMortgages=[
+                {"amount": amount, "recordingDate": day, "documentNumber": "1", "position": "First"}])
+        self.assertIsNone(am.vendor_loan(first(6072, "2024-01-11")), "a small lien filed as first")
+        self.assertIsNone(am.vendor_loan(first(44000, "1998-03-05")), "recorded over 25 years ago")
+        self.assertIsNone(am.vendor_loan(first(15000, "2020-01-01")), "under 5% of the value estimate")
+        self.assertIsNotNone(am.vendor_loan(first(15000, "2020-01-01", value=120000)))
+        self.assertFalse(am._defensible_source(first(6072, "2024-01-11")))
+
     def test_a_free_recorded_source_outranks_the_vendor_record(self):
         card = {"pilot_review": {"economics": {"known_debt": [
             {"kind": "mortgage_original", "amount": 99000.0, "as_of": "2020-01-02", "source": {"label": "Register index"}}]}}}
