@@ -11,6 +11,7 @@ import os
 from functools import wraps
 
 PAID_BOTS = frozenset({
+    "tracerfy_skip_trace",      # Tracerfy instant trace with DNC/TCPA flags
     "middle_tn_skiptrace",      # BatchData skip trace
     "enformion_skip_trace",     # Enformion contact enrich
     "middle_tn_twilio_lookup",  # Twilio Lookup line type

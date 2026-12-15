@@ -137,6 +137,7 @@ from . import free_lien_review_bot
 from . import shelby_free_chain_bot
 from . import free_county_completion_bot
 from . import middle_tn_skiptrace_bot
+from . import tracerfy_skip_trace_bot
 from . import enformion_skip_trace_bot
 from . import middle_tn_twilio_lookup_bot
 from . import auto_promoter_bot
@@ -363,6 +364,9 @@ NEW_BOTS = [
     ("free_lien_review", free_lien_review_bot.run),
     ("shelby_free_chain", shelby_free_chain_bot.run),
     ("free_county_completion", free_county_completion_bot.run),
+    # PAID, parked with the rest. Statewide; reads only rows the previous
+    # run's final check cleared (trace_now), so it goes first.
+    ("tracerfy_skip_trace", tracerfy_skip_trace_bot.run),
     ("middle_tn_skiptrace", middle_tn_skiptrace_bot.run),
     # Enformion waterfall AFTER BatchData (targets its no-phone misses +
     # cross-verifies unverified primaries). No-ops without
