@@ -92,6 +92,11 @@ STOPPED["shelby_receiver_roster"] = {
     "rule": "HTTP 403 block page from the site's hosting firewall (civicplus.io) to the shared agent.",
     "replacement": None, "gap": "Roster changes after the stop date need a records request or the county's permission.",
 }
+STOPPED["hud_reo"] = {
+    "label": "HUD HomeStore Tennessee inventory", "host": "www.hudhomestore.gov", "stopped_on": "2026-12-15",
+    "rule": "robots.txt is 'User-agent: * / Disallow: /': the site permits no automated reading.",
+    "replacement": None, "gap": "HUD-owned homes are already marketed by HUD and were never staged as leads; nothing is lost.",
+}
 # williamson_assessor is read again, from open city parcel layers. Its old host
 # (inigo.williamson-tn.org) refused scripted clients on 2026-12-15 and stays blocked below.
 
@@ -99,7 +104,7 @@ STOPPED["shelby_receiver_roster"] = {
 def blocked_url(url: str) -> bool:
     from urllib.parse import urlsplit
     host = (urlsplit(url).hostname or "").lower().removeprefix("www.")
-    return host in {"tnpublicnotice.com", "knox-tn.mygovonline.com", "inigo.williamson-tn.org"}
+    return host in {"tnpublicnotice.com", "knox-tn.mygovonline.com", "inigo.williamson-tn.org", "hudhomestore.gov"}
 
 
 def stop_result(source: str) -> Dict[str, Any]:

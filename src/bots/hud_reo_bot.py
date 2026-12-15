@@ -59,6 +59,9 @@ class HudReoBot(BotBase):
         return list(cases.values())
 
     def run(self) -> dict:
+        from ._source_access import stopped, stop_result
+        if stopped(self.name):
+            return {"name": self.name, **stop_result(self.name)}
         started = datetime.now(timezone.utc)
         self._report_health("running", started, None, 0, 0, 0, 0)
         cases = []

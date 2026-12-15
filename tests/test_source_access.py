@@ -86,6 +86,15 @@ class ReadState(unittest.TestCase):
         with mock.patch.object(shelby_receiver_roster_bot, "_supabase", side_effect=AssertionError("a stopped bot reads nothing")):
             self.assertEqual(shelby_receiver_roster_bot.run()["status"], "source_stopped")
 
+    def test_hud_and_knoxville_stop_before_any_request(self):
+        from src.bots import hud_reo_bot, knoxville_poh_bot
+        self.assertIn("Disallow", access.STOPPED["hud_reo"]["rule"])
+        self.assertTrue(access.blocked_url("https://www.hudhomestore.gov/searchresult?citystate=TN"))
+        for module, cls in ((hud_reo_bot, "HudReoBot"), (knoxville_poh_bot, None)):
+            with mock.patch("src.bots._base.BotBase.fetch", side_effect=AssertionError("a stopped bot fetches nothing")), \
+                    mock.patch.object(knoxville_poh_bot, "attach_city_records", side_effect=AssertionError("no browser lookup")):
+                self.assertEqual(module.run()["status"], "source_stopped")
+
     def test_williamson_reads_open_layers_and_never_its_old_host(self):
         from src.bots import williamson_assessor_bot as wa
         self.assertIsNone(access.stopped("williamson_assessor"))
