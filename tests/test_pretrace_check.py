@@ -197,8 +197,8 @@ class HoldTests(unittest.TestCase):
         a = row("a")
         b = row("b", lane="tax", parcel="099001  00007", by="tax_bot")
         res = pc.check_all([a, b], {"b": {"workflow": {"status": "rpc_made"}}}, today=TODAY)
-        self.assertEqual(res["b"]["codes"], ["workflow_hold", "listing_unverified"])
-        self.assertEqual((res["a"]["queue"], res["a"]["codes"]), (pc.VERIFY, ["workflow_hold", "listing_unverified"]))
+        self.assertEqual(res["b"]["codes"], ["workflow_hold", "listing_not_checked"])
+        self.assertEqual((res["a"]["queue"], res["a"]["codes"]), (pc.VERIFY, ["workflow_hold", "listing_not_checked"]))
         self.assertIn("another record of this owner", res["a"]["reason"])
         self.assertEqual(res["a"]["also_on"], ["tax: first trace review (other property)"])
 
@@ -215,10 +215,10 @@ class HoldTests(unittest.TestCase):
         gone = row("g", owner="SOMEONE ELSE", lane="tax", route="removed", by="tax_bot")
         cards = [{"id": r["id"], "county": r["county"], "pilot_review": r["raw_payload"]["pilot_review"]} for r in (a, gone)]
         x = pc.check_all([a], {}, cards, TODAY)["a"]
-        self.assertEqual((x["queue"], x["codes"]), (pc.VERIFY, ["sibling_card_removed", "listing_unverified"]))
+        self.assertEqual((x["queue"], x["codes"]), (pc.VERIFY, ["sibling_card_removed", "listing_not_checked"]))
         # removed only because it repeats this record: not evidence against the property
         cards[1]["pilot_review"] = {**cards[1]["pilot_review"], "route_reason": "Duplicate of the sale notice record for the same loan."}
-        self.assertEqual(pc.check_all([a], {}, cards, TODAY)["a"]["queue"], pc.VERIFY)
+        self.assertEqual(pc.check_all([a], {}, cards, TODAY)["a"]["queue"], pc.TRACE)
 
     def test_every_suit_party_missing_from_the_card_is_named_once(self):
         r = row(owner="PAYNE JAMES A & BERNICE", lane="tax", deadline="2027-04-13")
@@ -283,8 +283,8 @@ class StoredResultTests(unittest.TestCase):
                            "date": TODAY.isoformat(), **changed}
                 result = check(r, {"facts": {"listing": listing}})
                 self.assertNotIn("carried_forward", result)
-                self.assertEqual(result["queue"], pc.VERIFY)
-                self.assertIn("listing_unverified", result["codes"])
+                self.assertEqual(result["queue"], pc.TRACE)
+                self.assertIn("listing_not_checked", result["codes"])
 
     def test_new_transfer_invalidates_same_day_clearance(self):
         r = self.stored()
@@ -418,7 +418,7 @@ class BotTests(unittest.TestCase):
     def test_collect_reads_holds_by_crm_key(self):
         db = self.db()
         got = collect(_Client(db), self.cards(db), today=TODAY)
-        self.assertEqual({k: v["queue"] for k, v in got["results"].items()}, {"a": pc.VERIFY, "b": pc.VERIFY})
+        self.assertEqual({k: v["queue"] for k, v in got["results"].items()}, {"a": pc.TRACE, "b": pc.VERIFY})
         self.assertEqual(got["unread"], [])
         self.assertNotIn("writes", db)
 
@@ -593,11 +593,28 @@ class ClearanceExpiryTests(unittest.TestCase):
 
 
 class ListingGateTests(unittest.TestCase):
-    def test_unknown_or_stale_listing_is_not_clearance(self):
+    def test_unknown_or_stale_listing_is_a_note_not_a_hold(self):
         for listing in ({}, {"status": "not_listed", "source": "hand check", "date": "2026-10-01"}):
             result = pc.check_row(row(), {"facts": {"listing": listing}}, TODAY)
-            self.assertEqual(result["queue"], pc.VERIFY)
-            self.assertIn("listing_unverified", result["codes"])
+            self.assertEqual(result["queue"], pc.TRACE)
+            self.assertEqual(result["codes"], ["listing_not_checked"])
+            self.assertIn("listed or under contract", result["resolve_how"])
+            self.assertIn("Listing status", result["fact_to_verify"])
+
+    def test_a_note_never_outranks_a_real_hold_and_a_read_listing_still_removes(self):
+        held = pc.check_row(row(), {"facts": {}, "workflow": {"status": "rpc_made"}}, TODAY)
+        self.assertEqual((held["queue"], held["codes"][0]), (pc.VERIFY, "workflow_hold"))
+        listed = pc.check_row(row(), {"facts": {"listing": {"status": "active", "source": "hand check", "date": TODAY.isoformat()}}}, TODAY)
+        self.assertEqual(listed["queue"], pc.REMOVE)
+
+    def test_a_result_stored_under_the_old_listing_hold_is_evaluated_again(self):
+        r = row()
+        old = pc.check_row(r, {"facts": {}}, TODAY)
+        old.update(queue=pc.VERIFY, codes=["listing_unverified"])
+        r["raw_payload"][pc.KEY] = old
+        again = pc.check_row(r, {"facts": {}}, TODAY, previous="stored")
+        self.assertNotIn("carried_forward", again)
+        self.assertEqual(again["queue"], pc.TRACE)
 
 
 class StoredJsonReplayTests(unittest.TestCase):

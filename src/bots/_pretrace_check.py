@@ -17,7 +17,9 @@ What it rechecks, in this order:
   1. deadline and runway, and how fresh the confirmation of the date is
   2. owner and parcel against the county owner of record, and co-owners
   3. listing, contract or recent-transfer evidence (listing is never verified
-     by a free source, so it is always reported as "not checked")
+     by a free source, so it is reported as "not checked": a note that says to
+     ask on the first call, not a hold. A hand-read active, pending or sold
+     listing still removes the row)
   4. duplicate owners across lanes, and contact or workflow holds
   5. money, as separate fields that are never added together
   6. the one missing fact and what would resolve it
@@ -79,7 +81,7 @@ RESOLVE_BY = (PAID_LOOKUP, SIGNER_TALK, PAYOFF_REQUEST, RECORD_CHECK, NOTHING)
 LISTING_NOT_CHECKED = "Listing not checked"
 LISTING_FACT = ("Listing or contract status: not checked. No free source that allows automated reads covers "
                 "listings, so nothing in this file says the property is unlisted.")
-LISTING_HOW = "Ask on the first call, or look the address up by hand on the MLS, LoopNet or Crexi before buying contact data."
+LISTING_HOW = "Ask on the first call whether the property is listed or under contract, or look the address up by hand on the MLS, LoopNet or Crexi."
 
 # The kind of fact each finding asks for, for counting what blocks the list most often.
 FACT_KIND = {
@@ -474,7 +476,8 @@ def check_row(row: Dict[str, Any], ctx: Optional[Dict[str, Any]] = None, today: 
     prev = _d(previous)
     urgent = days_left is not None and days_left <= URGENT_RECHECK_DAYS
     due = bool(prev.get("recheck_on")) and today.isoformat() >= prev["recheck_on"]
-    if prev and prev.get("version") == VERSION and prev.get("fingerprint") == fp and prev.get("review_snapshot") == raw.get("pilot_review") and not urgent and not due:
+    if prev and prev.get("version") == VERSION and prev.get("fingerprint") == fp and prev.get("review_snapshot") == raw.get("pilot_review") and not urgent and not due \
+            and "listing_unverified" not in (prev.get("codes") or []):   # stored under the rule that held every row for an unchecked listing
         return {**prev, "carried_forward": True}
 
     findings: List[Dict[str, Any]] = []
@@ -655,11 +658,13 @@ def check_row(row: Dict[str, Any], ctx: Optional[Dict[str, Any]] = None, today: 
     listing_day = _day(listing.get("date"))
     if l_status not in ("none", "not_listed") or not listing.get("source") or not listing_day or not (today - timedelta(days=7)).isoformat() <= listing_day <= today.isoformat():
         if l_status not in ("active", "pending", "under_contract", "sold"):
-            findings.append(_finding(VERIFY, "listing_unverified", "Listing or contract status has no current sourced confirmation.", LISTING_FACT, RECORD_CHECK, LISTING_HOW))
+            # A note, not a hold: no permitted free source reads listings, so holding on it held every row.
+            findings.append(_finding("note", "listing_not_checked", "Listing or contract status has no current sourced confirmation.", LISTING_FACT, SIGNER_TALK, LISTING_HOW))
 
-    # 6. One queue, one reason, one fact.
+    # 6. One queue, one reason, one fact. Notes ride along and never decide the queue.
     findings.sort(key=lambda f: -_RANK[f["queue"]])
-    if findings:
+    listing_note = any(f["code"] == "listing_not_checked" for f in findings)
+    if findings and findings[0]["queue"] != "note":
         top = findings[0]
         queue, reason, fact, by, how = top["queue"], top["reason"], top["fact"], top["resolve_by"], top["resolve_how"]
     else:
@@ -667,10 +672,13 @@ def check_row(row: Dict[str, Any], ctx: Optional[Dict[str, Any]] = None, today: 
         reason = (f"{'Deadline ' + deadline + ', ' + str(days_left) + ' days left' if deadline else 'No dated deadline'}; "
                   f"confirmed {checked} from {src_name}; the county record still names the card's owner for this parcel; no contact or workflow hold.")
         fact, by, how = "Current payoff and seller willingness remain unverified.", SIGNER_TALK, "Ask whether the owner wants to sell; obtain an authorized current payoff before estimating net proceeds."
+        if listing_note:
+            fact = "Listing status, current payoff and seller willingness remain unverified."
+            how = "Ask whether the property is listed or under contract and whether the owner wants to sell; obtain an authorized current payoff before estimating net proceeds."
     result = {
         "version": VERSION, "checked_on": today.isoformat(), "queue": queue, "queue_label": QUEUE_LABEL[queue],
         "reason": reason, "fact_to_verify": fact, "resolve_by": by, "resolve_how": how,
-        "fact_kind": FACT_KIND.get(findings[0]["code"], findings[0]["code"]) if findings else "Payoff and willingness not verified",
+        "fact_kind": FACT_KIND.get(findings[0]["code"], findings[0]["code"]) if findings and findings[0]["queue"] != "note" else "Payoff and willingness not verified",
         "lane": card.get("lane"), "deadline": deadline, "days_left": days_left,
         "date_confirmed_on": checked, "date_source": _src_text(ev_src),
         "owner_record_date": owner_date, "listing_status": listing_status,
