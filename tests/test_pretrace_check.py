@@ -576,6 +576,20 @@ class WorklistOutputTests(unittest.TestCase):
             self.assertEqual([c.value for c in wb["First trace review"][1]], [c.replace("_", " ").title() for c in COLUMNS])
 
 
+class TrusteeRecordParcel(unittest.TestCase):
+    """The Shelby Trustee page is stored only after its parcel matched the row's."""
+
+    def test_an_older_trustee_read_without_a_parcel_is_the_rows_own_parcel(self):
+        row = {"raw_payload": {"parcel": "C0244   00349C",
+                               "trustee_detail": {"primary_owner": "DOE JANE", "checked_on": "2026-12-06"},
+                               "other_source": {"owner": "ROE PAT", "checked_on": "2026-12-01"}}}
+        found = {r["key"]: r["parcel"] for r in pc.county_records(row)}
+        self.assertEqual(found, {"trustee_detail": "C0244   00349C", "other_source": None})
+        self.assertIs(pc.parcels_agree("shelby", "C0244   00349C", found["trustee_detail"]), True)
+        stated = {"raw_payload": {"parcel": "A", "trustee_detail": {"primary_owner": "DOE JANE", "parcel_id": "B"}}}
+        self.assertEqual(pc.county_records(stated)[0]["parcel"], "B", "a stated parcel is never replaced")
+
+
 if __name__ == "__main__":
     unittest.main()
 
