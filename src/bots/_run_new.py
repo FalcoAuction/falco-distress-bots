@@ -254,7 +254,10 @@ NEW_BOTS = [
     # ~2 new permits/day, 380 in last 180 days. 2026-05-09.
     ("davidson_demolition", davidson_demolition_bot.run),
     # ("craigslist_tn", craigslist_tn_bot.run),  # disabled — scam pond
-    ("usda_rhs", usda_rhs_bot.run),
+    # usda_rhs disabled 2026-12-15: a first-guess scraper that never returned
+    # a lead. The site is now a map search; the endpoints it guesses answer
+    # HTTP 500 on every run. Re-enable only with a verified endpoint.
+    # ("usda_rhs", usda_rhs_bot.run),
     # Florida (free sources only; every lead carries raw_payload.state=FL).
     # Hillsborough clerk daily CSVs: mortgage/HOA foreclosures, partitions,
     # probate. Miami-Dade + Orlando code enforcement open data. Sunbiz
