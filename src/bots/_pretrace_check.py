@@ -224,6 +224,13 @@ def county_records(row: Dict[str, Any]) -> List[Dict[str, Any]]:
         for key, block in sorted(_d(row.get(store)).items()):
             if key not in _SKIP_PAYLOAD and isinstance(block, dict):
                 visit(key, block, None)
+    # The Shelby Trustee page is stored only after its Parcel ID matched the
+    # row's own parcel (shelby_tax_sale_bot.parcel_evidence), but older reads
+    # did not copy the parcel into the block. It is the row's parcel.
+    own = _d(row.get("raw_payload")).get("parcel")
+    for r in out:
+        if r["key"] == "trustee_detail" and not r["parcel"] and isinstance(own, str) and own.strip():
+            r["parcel"] = own
     return out
 
 

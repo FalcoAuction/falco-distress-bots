@@ -36,6 +36,7 @@ class ShelbyTaxTests(unittest.TestCase):
         html = '<span>Parcel ID:</span>001001  00001<span>Primary Owner</span>Example LLC<span>Total Balance</span>$120.00<span>Tax Sale ID:</span>TS2302'
         facts = {'parcel': '001001  00001', 'sale_id': 'TS2302'}
         e = parcel_evidence(html, facts, TODAY)
+        self.assertEqual(e['parcel_id'], facts['parcel'], 'the record says which parcel it was read for')
         self.assertEqual(e['primary_owner'], 'Example LLC')
         self.assertEqual(e['total_tax_balance'], 120)
         self.assertNotIn('estimated_appraisal', e)

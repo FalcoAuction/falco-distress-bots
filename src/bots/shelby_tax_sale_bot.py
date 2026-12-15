@@ -81,7 +81,7 @@ def parcel_evidence(html, facts, as_of):
     if (" ".join(field("Parcel ID:").split()) != " ".join(facts["parcel"].split())
             or field("Tax Sale ID:") != facts["sale_id"]):
         return {}
-    evidence = {"checked_on": as_of.isoformat()}
+    evidence = {"checked_on": as_of.isoformat(), "parcel_id": facts["parcel"]}   # the parcel just matched above
     owner = field("Primary Owner")
     if owner and owner.upper() not in {"UNKNOWN", "N/A", "LOCATION"}:
         evidence["primary_owner"] = owner
