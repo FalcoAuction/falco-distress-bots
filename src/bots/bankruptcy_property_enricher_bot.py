@@ -40,9 +40,6 @@ from .davidson_assessor_bot import (
     PADCTN_HOME, PADCTN_QUICKSEARCH, PADCTN_SEARCH,
     ACCOUNT_RE, APPRAISED_RE, LAND_SIZE_RE, LAND_USE_RE, PARCEL_RE,
 )
-from .williamson_assessor_bot import (
-    INIGO_HOME, INIGO_SEARCH, INIGO_DETAIL, CSRF_FORM_RE,
-)
 from .tpad_enricher_bot import (
     TPAD_BASE, TPAD_SEARCH, COUNTY_CODES, _build_session as _tpad_session,
     search_by_owner as tpad_search_by_owner,
@@ -333,59 +330,12 @@ class BankruptcyPropertyEnricherBot(BotBase):
     # ── Williamson Inigo lookup ─────────────────────────────────────────────
 
     def _init_williamson(self) -> bool:
-        res = self.fetch(INIGO_HOME)
-        if res is None or res.status_code != 200:
-            return False
-        import re
-        m = CSRF_FORM_RE.search(res.text)
-        if not m:
-            return False
-        self._williamson_csrf = m.group(1)
-        return True
+        # The county's owner-name search refused scripted clients on 2026-12-15
+        # and is no longer read, so Williamson owner-name matches are off.
+        return False
 
     def _lookup_williamson(self, query: str) -> Optional[List[Dict[str, Any]]]:
-        if not self._williamson_csrf:
-            return None
-        res = self.fetch(INIGO_SEARCH, params={
-            "csrf_token": self._williamson_csrf,
-            "owner_name": query,
-            "property_address": "",
-            "parcel": "",
-            "map_number": "",
-            "lot": "",
-            "subdivision": "",
-            "city": "",
-            "sales_date_start": "",
-            "sales_date_end": "",
-        })
-        if res is None or res.status_code != 200:
-            return None
-        try:
-            data = res.json()
-        except Exception:
-            return None
-        items = data.get("data") or []
-        if not items:
-            return []
-        # Filter to active parcels first (Williamson exposes Status='A')
-        active = [it for it in items if it.get("Status") == "A"]
-        chosen_pool = active or items
-        out: List[Dict[str, Any]] = []
-        for it in chosen_pool:
-            out.append({
-                "lrsn": it.get("DT_RowId") or it.get("lrsn"),
-                "parcel_id": it.get("Parcel ID"),
-                "owner": it.get("Owner"),
-                "property_address": (it.get("Property Address") or "") +
-                                    ((", " + it.get("Property City")) if it.get("Property City") else ""),
-                "last_price": it.get("Last Price"),
-                # Williamson appraised value lives on the detail page; we'd
-                # have to fetch it separately. For dedup-counting purposes
-                # the count of items is enough to detect ambiguity.
-                "appraised": None,
-            })
-        return out
-
+        return None     # see _init_williamson
 
 def run() -> dict:
     bot = BankruptcyPropertyEnricherBot()

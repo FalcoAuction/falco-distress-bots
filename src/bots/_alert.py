@@ -73,7 +73,6 @@ ACKNOWLEDGED: Dict[str, str] = {
     "tn_boat_notice": "collection stopped with Tennessee Public Notice; coverage gap",
     "knoxville_poh": "collection stopped 2026-12-15: city site blocks the shared agent; permission or records request required",
     "shelby_receiver_roster": "collection stopped 2026-12-15: county site blocks the shared agent; permission or records request required",
-    "williamson_assessor": "collection stopped 2026-12-15: assessor search blocks scripted clients; permitted value source required",
     "usda_rhs": "disabled 2026-12-15: guessed endpoints return HTTP 500; never produced a lead",
     "tn_probate": "disabled 2026-05-06 pending a per-bot cap; the cap exists now, re-enabling is a decision",
 }

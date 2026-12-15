@@ -79,13 +79,45 @@ class ReadState(unittest.TestCase):
         self.assertIsNotNone(access.stopped("memphis_daily_news", "detail"))
 
     def test_sites_that_refused_the_shared_agent_are_stopped_not_failing(self):
-        for key in ("knoxville_poh", "shelby_receiver_roster", "williamson_assessor"):
+        for key in ("knoxville_poh", "shelby_receiver_roster"):
             self.assertEqual(access.STOPPED[key]["stopped_on"], "2026-12-15")
             self.assertEqual(access.stop_result(key)["status"], "source_stopped")
-        from src.bots import shelby_receiver_roster_bot, williamson_assessor_bot
-        for module in (shelby_receiver_roster_bot, williamson_assessor_bot):
-            with mock.patch.object(module, "_supabase", side_effect=AssertionError("a stopped bot reads nothing")):
-                self.assertEqual(module.run()["status"], "source_stopped")
+        from src.bots import shelby_receiver_roster_bot
+        with mock.patch.object(shelby_receiver_roster_bot, "_supabase", side_effect=AssertionError("a stopped bot reads nothing")):
+            self.assertEqual(shelby_receiver_roster_bot.run()["status"], "source_stopped")
+
+    def test_williamson_reads_open_layers_and_never_its_old_host(self):
+        from src.bots import williamson_assessor_bot as wa
+        self.assertIsNone(access.stopped("williamson_assessor"))
+        self.assertTrue(access.blocked_url("https://inigo.williamson-tn.org/property_search/"))
+        franklin = {"PARCEL_ID": "078E B 02100 00009078L", "LRSN": 216719, "OWNER1": "DOE JANE", "OWNER2": "DOE SAM",
+                    "PROP_STREE": "133 EXAMPLE DR", "total_market": 668900, "land_market": 262500, "imp_value": 406400,
+                    "Consideration": 670000, "PROPCLASS": 102500, "OWN_STREET": "133 EXAMPLE DR", "OWN_CITY": "FRANKLIN",
+                    "OWN_STATE": "TN", "OWN_ZIP": "37064"}
+        county = {"parcel_id": "100 A 00100 000", "lrsn": 5, "owner1": "ROE PAT", "owner2": " ", "prop_stree": "9 W MAIN ST",
+                  "total_valu": 330600, "considerat": 0}
+        asked = []
+
+        def fetch(url, params=None, **_k):
+            asked.append((url, params["where"]))
+            rows = ([franklin] if url == wa.FRANKLIN and "EXAMPLE" in params["where"] else
+                    [county] if url == wa.BRENTWOOD and "MAIN" in params["where"] else
+                    [franklin, franklin] if "TWIN" in params["where"] else [])
+            return mock.Mock(status_code=200, json=lambda: {"features": [{"attributes": r} for r in rows]})
+
+        bot = wa.WilliamsonAssessorBot()
+        bot.fetch = fetch
+        hit = bot._lookup("133 Example Dr, Franklin, TN 37064")
+        self.assertEqual((hit["source_layer"], hit["appraised"], hit["owner"], hit["parcel_id"]),
+                         ("franklin", 668900.0, "DOE JANE & DOE SAM", "078E B 02100 00009078L"))
+        self.assertEqual(asked, [(wa.FRANKLIN, "PROP_STREE LIKE '133 %EXAMPLE%'")])
+        # Outside Franklin: owner and parcel from the 2025 county copy, and no current value.
+        old = bot._lookup("9 W Main St, Brentwood, TN 37027")
+        self.assertEqual((old["source_layer"], old.get("appraised"), old["prior_appraised"], old["owner"]),
+                         ("brentwood", None, 330600.0, "ROE PAT"))
+        self.assertIsNone(bot._lookup("133 Twin Ct, Franklin, TN"), "two parcels match: no guess")
+        self.assertIsNone(bot._lookup("133 O'; DROP--, Franklin, TN") and None)
+        self.assertNotIn("'", asked[-1][1].split("LIKE", 1)[1].strip("' ").replace("%", ""))
 
 
 class TrusteeSaleFreshness(unittest.TestCase):
