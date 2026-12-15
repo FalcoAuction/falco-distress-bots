@@ -18,7 +18,9 @@ From each issue:
     reliably; one lead per map/parcel number is staged with the tax years,
     and owner and address come later from county parcel data.
 
-Trustee (foreclosure) sale notices are left to the trustee and Ledger bots.
+  - TRUSTEE_NOTICE: substitute trustee's sale notices that print a street
+    address, for every focus county the papers cover, Davidson included
+    since the Ledger stopped on 2026-11-24.
 """
 from __future__ import annotations
 
@@ -248,11 +250,12 @@ class MainStreetMediaBot(ProbateNoticeBot):
                     lead.raw_payload["court_notice"]["county"] = county
             lead.raw_payload["paper_county"] = county
             return [lead]
-        # Davidson foreclosures come from the Ledger with structured fields.
+        # Davidson is read here too: the Ledger, which used to supply Davidson
+        # foreclosures, stopped on 2026-11-24 (_source_access.STOPPED).
         sale = trustee_sale(lines)
         if sale:
             county = sale["county"] or county
-            if county not in set(PAPERS.values()) or county == "davidson":
+            if county not in set(PAPERS.values()):
                 return []
             address = sale["address"] if re.search(r"\bTN\b|Tennessee", sale["address"], re.I) else f"{sale['address']}, TN"
             return [LeadPayload(
