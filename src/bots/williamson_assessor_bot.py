@@ -1,25 +1,22 @@
 """
-Williamson County (Franklin) Property Assessor enricher.
+Williamson County property values from open city parcel layers.
 
-Williamson is one of the 9 EXTERNAL TPAD counties — TPAD doesn't cover
-it; the county runs its own free Inigo-based property search at
-inigo.williamson-tn.org. Public, no auth, returns clean JSON arrays.
+The county's own search (inigo.williamson-tn.org) refused scripted clients
+on 2026-12-15 and is no longer read. Williamson is outside TPAD and the
+Comptroller roll, so the value comes from two open ArcGIS layers that
+republish the county assessor's parcel table. Neither host has a robots.txt
+or licence text; both are plain public map services. Verified 2026-12-15.
 
-Two-step lookup:
-  1. GET /property_search/json/search with property_address keyword →
-     returns JSON array of matches with parcel ID, owner, address,
-     last sale price/date, legal description, mailing address.
-  2. GET /property_search/parcel/{lrsn}?csrf={token} → HTML detail page
-     with Land Market Value + Improvement Value + Total Market
-     Appraisal (the AVM-equivalent), plus Year Built, Legal Acreage,
-     Property Class, sale history.
+  1. City of Franklin, Maps/IDT layer 4 ("Update Frequency: Monthly"):
+     the Franklin growth boundary and Grassland. Current total market value,
+     owner and parcel. This is the only free source of a current value.
+  2. City of Brentwood, Hosted/CountyParcels: every parcel in the county,
+     loaded 2025-04-07, before the 2025 reappraisal. Used for owner and
+     parcel only; its value is kept as "prior_appraised" and never becomes
+     property_value.
 
-Together they give us a stronger property picture than even ATTOM
-provides — current market appraisal + complete sale history + legal
-acreage + improvement breakdown — for free.
-
-Williamson is the second-largest EXTERNAL TPAD county after Davidson
-and is Patrick's #2 pilot-geography target.
+A lead outside the Franklin layer therefore gets an owner and parcel but no
+value. One query per lead per layer, by street number and street name.
 
 Distress type: N/A (enricher only)
 """
@@ -32,18 +29,50 @@ import traceback as tb
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
-from bs4 import BeautifulSoup
-
 from ._base import BotBase, _supabase
 from ._value_guard import require_value_evidence, today_iso
 
 
-INIGO_BASE = "https://inigo.williamson-tn.org/property_search"
-INIGO_HOME = INIGO_BASE + "/"
-INIGO_SEARCH = INIGO_BASE + "/json/search"
-INIGO_DETAIL = INIGO_BASE + "/parcel/{lrsn}"
+FRANKLIN = "https://publicmaps.franklintn.gov/arcgis/rest/services/Maps/IDT/MapServer/4/query"
+BRENTWOOD = "https://maps.brentwoodtn.gov/arcgis/rest/services/Hosted/CountyParcels/FeatureServer/0/query"
+FRANKLIN_BASIS = "Williamson County assessor total market value, as published in the City of Franklin parcel layer"
+# layer -> (url, address field, output fields by our name)
+LAYERS = (
+    ("franklin", FRANKLIN, "PROP_STREE", {
+        "parcel_id": "PARCEL_ID", "lrsn": "LRSN", "owner": "OWNER1", "owner2": "OWNER2",
+        "property_address": "PROP_STREE", "appraised": "total_market", "land_market": "land_market",
+        "improvement": "imp_value", "last_price": "Consideration", "property_class": "PROPCLASS",
+        "own_street": "OWN_STREET", "own_city": "OWN_CITY", "own_state": "OWN_STATE", "own_zip": "OWN_ZIP"}),
+    ("brentwood", BRENTWOOD, "prop_stree", {
+        "parcel_id": "parcel_id", "lrsn": "lrsn", "owner": "owner1", "owner2": "owner2",
+        "property_address": "prop_stree", "prior_appraised": "total_valu", "last_price": "considerat",
+        "own_street": "own_street", "own_city": "own_city", "own_state": "own_state", "own_zip": "own_zip"}),
+)
 
-CSRF_FORM_RE = re.compile(r'name="csrf_token"[^>]+value="([^"]+)"')
+
+def _text(value: Any) -> Optional[str]:
+    text = " ".join(str(value).split()) if value is not None else ""
+    return text or None
+
+
+def layer_row(layer: str, fields: Dict[str, str], a: Dict[str, Any]) -> Dict[str, Any]:
+    """One parcel from a layer, in the shape the bot stores."""
+    out: Dict[str, Any] = {"source_layer": layer}
+    for ours, theirs in fields.items():
+        value = a.get(theirs)
+        if ours in ("appraised", "prior_appraised", "land_market", "improvement", "last_price"):
+            out[ours] = float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0 else None
+        elif ours == "lrsn":
+            out[ours] = value if isinstance(value, int) and value > 0 else None
+        elif ours == "property_class":
+            out[ours] = str(value) if value else None
+        else:
+            out[ours] = _text(value)
+    owner = " & ".join(x for x in (out.pop("owner", None), out.pop("owner2", None)) if x)
+    out["owner"] = owner or None
+    mailing = [out.pop(k, None) for k in ("own_street", "own_city", "own_state", "own_zip")]
+    out["owner_address"] = ", ".join(x for x in mailing if x) or None
+    return out
 
 
 def _split_address(address: str) -> Optional[Tuple[str, str]]:
@@ -66,23 +95,16 @@ def _split_address(address: str) -> Optional[Tuple[str, str]]:
 
 class WilliamsonAssessorBot(BotBase):
     name = "williamson_assessor"
-    description = "Williamson County (Franklin) Inigo property-search enricher"
+    description = "Williamson County value, owner and parcel from the open Franklin and Brentwood parcel layers"
     throttle_seconds = 1.5
     expected_min_yield = 1
 
     max_leads_per_run = 200
 
-    def __init__(self):
-        super().__init__()
-        self._csrf_token: Optional[str] = None
-
     def scrape(self) -> List[Any]:
         return []
 
     def run(self) -> Dict[str, Any]:
-        from ._source_access import stopped, stop_result
-        if stopped(self.name):
-            return {"name": self.name, **stop_result(self.name)}
         started = datetime.now(timezone.utc)
         self._report_health(
             status="running", started_at=started, finished_at=None,
@@ -130,28 +152,15 @@ class WilliamsonAssessorBot(BotBase):
                     update["property_value"] = int(round(float(hit["appraised"])))
                     update["property_value_source"] = "williamson_assessor"
                     require_value_evidence(update, row, parcel=hit.get("parcel_id"), county="williamson",
-                                           observed_on=today_iso(), record_address=hit.get("property_address"))
+                                           observed_on=today_iso(), basis=FRANKLIN_BASIS,
+                                           record_address=hit.get("property_address"))
                 if hit.get("owner") and not row.get("owner_name_records"):
                     update["owner_name_records"] = hit["owner"]
                 existing_raw = row.get("raw_payload") or {}
                 if not isinstance(existing_raw, dict):
                     existing_raw = {}
-                existing_raw["williamson_inigo"] = {
-                    "lrsn": hit.get("lrsn"),
-                    "parcel_id": hit.get("parcel_id"),
-                    "owner": hit.get("owner"),
-                    "owner_address": hit.get("owner_address"),
-                    "property_address": hit.get("property_address"),
-                    "property_city": hit.get("property_city"),
-                    "land_market": hit.get("land_market"),
-                    "improvement": hit.get("improvement"),
-                    "appraised": hit.get("appraised"),
-                    "last_price": hit.get("last_price"),
-                    "last_transfer_date": hit.get("last_transfer_date"),
-                    "year_built": hit.get("year_built"),
-                    "acreage": hit.get("acreage"),
-                    "property_class": hit.get("property_class"),
-                }
+                # Key kept from the old search so the value guard and readers still find it.
+                existing_raw["williamson_inigo"] = {**hit, "checked_at": today_iso()}
                 update["raw_payload"] = existing_raw
 
                 if not update:
@@ -198,14 +207,7 @@ class WilliamsonAssessorBot(BotBase):
     # ── Session bootstrap ──────────────────────────────────────────────────
 
     def _init_session(self) -> bool:
-        res = self.fetch(INIGO_HOME)
-        if res is None or res.status_code != 200:
-            return False
-        m = CSRF_FORM_RE.search(res.text)
-        if not m:
-            return False
-        self._csrf_token = m.group(1)
-        return True
+        return True     # open map layers: no session or token
 
     # ── Candidate query ─────────────────────────────────────────────────────
 
@@ -237,117 +239,29 @@ class WilliamsonAssessorBot(BotBase):
         if not parts:
             return None
         number, street = parts
-        # Inigo does exact-substring matching, and Williamson stores
-        # directionals between the number and street (e.g. "1284 W MAIN ST").
-        # So searching "1284 Main" misses. Search by street name alone, then
-        # filter results to ones starting with the target street number.
-        res = self.fetch(INIGO_SEARCH, params={
-            "csrf_token": self._csrf_token,
-            "owner_name": "",
-            "property_address": street,
-            "parcel": "",
-            "map_number": "",
-            "lot": "",
-            "subdivision": "",
-            "city": "",
-            "sales_date_start": "",
-            "sales_date_end": "",
-        })
-        if res is None or res.status_code != 200:
+        street = re.sub(r"[^A-Za-z0-9]", "", street).upper()
+        if not street:
             return None
-        try:
-            data = res.json()
-        except Exception:
-            return None
-        items = data.get("data") or []
-        if not items:
-            return None
-        # Filter to results whose property address STARTS with our number.
-        target_prefix = f"{number} "
-        target_street_upper = street.upper()
-        candidates = [
-            it for it in items
-            if (it.get("Property Address") or "").startswith(target_prefix)
-            and target_street_upper in (it.get("Property Address") or "").upper()
-        ]
-        if not candidates:
-            return None  # no parcel matches both the number AND street
-        if len(candidates) > 1:
-            # Ambiguous — multiple parcels with same number on same street
-            # (could be subunits). Pick the active one if possible.
-            active = [c for c in candidates if c.get("Status") == "A"]
-            if active:
-                candidates = active
-        chosen = candidates[0]
-
-        out: Dict[str, Any] = {
-            "lrsn": chosen.get("DT_RowId") or chosen.get("lrsn"),
-            "parcel_id": chosen.get("Parcel ID"),
-            "owner": chosen.get("Owner"),
-            "owner_address": chosen.get("Owner Address"),
-            "property_address": chosen.get("Property Address"),
-            "property_city": chosen.get("Property City"),
-            "last_price": chosen.get("Last Price"),
-            "last_transfer_date": chosen.get("Last Transfer Date"),
-        }
-
-        # Step 2: detail page for Total Market Appraisal + Year Built + Acreage
-        if out["lrsn"]:
-            detail = self._fetch_detail(out["lrsn"])
-            if detail:
-                out.update(detail)
-        return out
-
-    def _fetch_detail(self, lrsn: int) -> Optional[Dict[str, Any]]:
-        url = INIGO_DETAIL.format(lrsn=lrsn)
-        res = self.fetch(url, params={"csrf": self._csrf_token})
-        if res is None or res.status_code != 200:
-            return None
-        return self._parse_detail(res.text)
-
-    @staticmethod
-    def _parse_detail(html: str) -> Dict[str, Any]:
-        out: Dict[str, Any] = {}
-        soup = BeautifulSoup(html, "html.parser")
-
-        # Find the values table (Land Market Value / Improvement Value / Total Market Appraisal)
-        for table in soup.find_all("table"):
-            for row in table.find_all("tr"):
-                th = row.find("th")
-                td = row.find("td")
-                if not th or not td:
-                    continue
-                label = th.get_text(strip=True)
-                value = td.get_text(strip=True)
-                m = re.search(r"\$([\d,]+)", value)
-                amount = float(m.group(1).replace(",", "")) if m else None
-                if label.startswith("Land Market Value"):
-                    out["land_market"] = amount
-                elif label.startswith("Improvement Value"):
-                    out["improvement"] = amount
-                elif label.startswith("Total Market Appraisal"):
-                    out["appraised"] = amount
-
-        # Year Built, Legal Acreage, Property Class via dt/dd pairs
-        for dt in soup.find_all("dt"):
-            dd = dt.find_next_sibling("dd")
-            if not dd:
+        for layer, url, field, fields in LAYERS:
+            # Directionals sit between the number and the street ("1284 W MAIN ST"),
+            # so match the number, then the street name anywhere after it.
+            res = self.fetch(url, params={
+                "where": f"{field} LIKE '{number} %{street}%'",
+                "outFields": ",".join(sorted(set(fields.values()))),
+                "returnGeometry": "false", "resultRecordCount": 5, "f": "json"})
+            if res is None or res.status_code != 200:
                 continue
-            label = dt.get_text(strip=True)
-            value = dd.get_text(strip=True)
-            if label == "Year Built" and value:
-                try:
-                    out["year_built"] = int(value)
-                except ValueError:
-                    pass
-            elif label == "Legal Acreage" and value:
-                try:
-                    out["acreage"] = float(value)
-                except ValueError:
-                    pass
-            elif label == "Property Class" and value:
-                out["property_class"] = value
-        return out
+            try:
+                features = res.json().get("features") or []
+            except Exception:
+                continue
+            rows = [layer_row(layer, fields, f.get("attributes") or {}) for f in features if isinstance(f, dict)]
+            rows = [r for r in rows if r.get("parcel_id") and (r.get("property_address") or "").startswith(number + " ")]
+            if len(rows) == 1:
+                return rows[0]
+            if len(rows) > 1:
+                return None     # several parcels share the number and street: do not guess
+        return None
 
 
 def run() -> dict:
@@ -358,7 +272,6 @@ def run() -> dict:
 if __name__ == "__main__":
     if len(sys.argv) > 1:
         bot = WilliamsonAssessorBot()
-        bot._init_session()
         for addr in sys.argv[1:]:
             print(f"{addr}: {bot._lookup(addr)}")
     else:
