@@ -79,6 +79,25 @@ STOPPED["knoxville_poh:assessor"] = {
     "replacement": None, "gap": "Current Knox property values need a permitted source.",
 }
 
+# Refused on 2026-12-15: each site answered the shared agent with a block page
+# on two consecutive daily runs. A refusal is an access decision (see the
+# rules above), so collection stops until the owner permits it.
+STOPPED["knoxville_poh"] = {
+    "label": "City of Knoxville public officer hearing page", "host": "www.knoxvilletn.gov", "stopped_on": "2026-12-15",
+    "rule": "HTTP 403 block page from the site's hosting firewall (civicplus.io) to the shared agent.",
+    "replacement": None, "gap": "New Knoxville public officer hearing dockets need a records request or the city's permission.",
+}
+STOPPED["shelby_receiver_roster"] = {
+    "label": "Shelby County delinquent tax receiver roster", "host": "www.shelbycountytn.gov", "stopped_on": "2026-12-15",
+    "rule": "HTTP 403 block page from the site's hosting firewall (civicplus.io) to the shared agent.",
+    "replacement": None, "gap": "Roster changes after the stop date need a records request or the county's permission.",
+}
+STOPPED["williamson_assessor"] = {
+    "label": "Williamson County assessor property search", "host": "inigo.williamson-tn.org", "stopped_on": "2026-12-15",
+    "rule": "The search now issues its form token from an endpoint that answers scripted clients with 'blocked'.",
+    "replacement": None, "gap": "Williamson appraised values need the Comptroller roll or a county data request.",
+}
+
 
 def blocked_url(url: str) -> bool:
     from urllib.parse import urlsplit

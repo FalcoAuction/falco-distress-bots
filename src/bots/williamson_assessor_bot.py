@@ -80,6 +80,9 @@ class WilliamsonAssessorBot(BotBase):
         return []
 
     def run(self) -> Dict[str, Any]:
+        from ._source_access import stopped, stop_result
+        if stopped(self.name):
+            return {"name": self.name, **stop_result(self.name)}
         started = datetime.now(timezone.utc)
         self._report_health(
             status="running", started_at=started, finished_at=None,

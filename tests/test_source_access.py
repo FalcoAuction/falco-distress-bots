@@ -78,6 +78,15 @@ class ReadState(unittest.TestCase):
         self.assertIsNone(access.stopped("memphis_daily_news"))      # the allowed index is still read
         self.assertIsNotNone(access.stopped("memphis_daily_news", "detail"))
 
+    def test_sites_that_refused_the_shared_agent_are_stopped_not_failing(self):
+        for key in ("knoxville_poh", "shelby_receiver_roster", "williamson_assessor"):
+            self.assertEqual(access.STOPPED[key]["stopped_on"], "2026-12-15")
+            self.assertEqual(access.stop_result(key)["status"], "source_stopped")
+        from src.bots import shelby_receiver_roster_bot, williamson_assessor_bot
+        for module in (shelby_receiver_roster_bot, williamson_assessor_bot):
+            with mock.patch.object(module, "_supabase", side_effect=AssertionError("a stopped bot reads nothing")):
+                self.assertEqual(module.run()["status"], "source_stopped")
+
 
 class TrusteeSaleFreshness(unittest.TestCase):
     """Direct trustee lists (Mackie Wolf, Brock & Scott)."""

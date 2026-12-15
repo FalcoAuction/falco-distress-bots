@@ -110,6 +110,9 @@ class ShelbyReceiverBot(BotBase):
                 listing["property_review"] = property_record(response.text, case, listing, day)
 
     def run(self, *, archive_seed=None):
+        from ._source_access import stopped, stop_result
+        if stopped(self.name):
+            return {"name": self.name, **stop_result(self.name)}
         started = datetime.now(timezone.utc)
         self._report_health("running", started, None, 0, 0, 0, 0)
         receipt, error, status = None, None, "ok"
