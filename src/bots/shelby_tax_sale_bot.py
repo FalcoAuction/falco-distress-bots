@@ -23,6 +23,7 @@ SALE_PASSED = "Shelby tax sale date passed; sale result not verified"
 STAGING = "homeowner_requests_staging"
 DETAIL_BUDGET = 12          # Trustee parcel pages per run, new and refreshed together
 REFRESH_AFTER_DAYS = 7      # a first-trace card's balance is re-read after this long
+MAILING = re.compile(r".*(?:\d|\bBOX\b).*\S [A-Z]{2} \d{5}(?:-\d{4})?")
 
 
 def scheduled_parcels(html, contents, today):
@@ -84,6 +85,9 @@ def parcel_evidence(html, facts, as_of):
     owner = field("Primary Owner")
     if owner and owner.upper() not in {"UNKNOWN", "N/A", "LOCATION"}:
         evidence["primary_owner"] = owner
+    # The key is always set, so a detail without it predates this read.
+    mailing = " ".join(field("Mailing Address").upper().split())
+    evidence["mailing_address"] = mailing if MAILING.fullmatch(mailing) else None
     balance = field("Total Balance")
     if re.fullmatch(r"\$[\d,]+\.\d{2}", balance):
         evidence["total_tax_balance"] = float(balance[1:].replace(",", ""))
@@ -217,6 +221,9 @@ class ShelbyTaxSaleBot(BotBase):
             if not evidence:
                 continue
             patch = {"raw_payload": {**row["raw_payload"], "trustee_detail": evidence}}
+            if evidence.get("mailing_address"):
+                # Where the Trustee mails this parcel's bill; the key the lane and trace readers use.
+                patch["raw_payload"]["mailing_address"] = evidence["mailing_address"]
             if evidence.get("primary_owner") and not row.get("owner_name_records"):
                 patch["owner_name_records"] = evidence["primary_owner"]
             if evidence.get("estimated_appraisal") and row.get("property_value") is None:
@@ -229,7 +236,8 @@ class ShelbyTaxSaleBot(BotBase):
 
     def _refresh_details(self, client, rows, current, today, *, ids=None, budget=None, max_age_days=REFRESH_AFTER_DAYS):
         """Re-read the Trustee balance behind the oldest first-trace cards so
-        the tax debt on a card carries a recent as-of date."""
+        the tax debt on a card carries a recent as-of date. Details read before
+        the bill's mailing address was kept are re-read first, once each."""
         budget = DETAIL_BUDGET - getattr(self, "detail_fetches", 0) if budget is None else budget
         cutoff = (today - timedelta(days=max_age_days)).isoformat()
 
@@ -239,10 +247,18 @@ class ShelbyTaxSaleBot(BotBase):
                 return False
             if ids is not None:
                 return row["id"] in ids
+            if unread(row):
+                return True
             return ((raw.get(CARD_KEY) or {}).get("route") == "first_trace_review"
                     and raw["trustee_detail"].get("checked_on", "") <= cutoff)
 
-        oldest = sorted(filter(due, rows), key=lambda r: r["raw_payload"]["trustee_detail"].get("checked_on", ""))
+        def unread(row):
+            raw = row["raw_payload"]
+            return "mailing_address" not in raw["trustee_detail"] and not raw.get("trustee_detail_recheck")
+
+        oldest = sorted(filter(due, rows), key=lambda r: (
+            not unread(r), (r["raw_payload"].get(CARD_KEY) or {}).get("route") != "first_trace_review",
+            r["raw_payload"]["trustee_detail"].get("checked_on", "")))
         refreshed = []
         for row in oldest[:max(budget, 0)]:
             listed = current[row["id"]]
@@ -257,6 +273,8 @@ class ShelbyTaxSaleBot(BotBase):
                     evidence["previous_total_tax_balance"] = {"amount": old["total_tax_balance"],
                                                               "as_of": old.get("checked_on")}
                 patch = {"trustee_detail": evidence, "trustee_detail_recheck": None}
+                if evidence.get("mailing_address"):
+                    patch["mailing_address"] = evidence["mailing_address"]
             else:
                 patch = {"trustee_detail_recheck": {"checked_on": today.isoformat(),
                                                     "status": "parcel_or_sale_not_confirmed"}}

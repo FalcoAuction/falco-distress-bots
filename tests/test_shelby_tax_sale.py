@@ -42,6 +42,17 @@ class ShelbyTaxTests(unittest.TestCase):
         self.assertFalse(parcel_evidence(html, dict(facts, sale_id='TS2301'), TODAY))
         self.assertFalse(parcel_evidence(html, dict(facts, parcel='other'), TODAY))
 
+    def test_bill_mailing_address_is_kept_only_when_it_reads_as_an_address(self):
+        facts = {'parcel': '001001  00001', 'sale_id': 'TS2302'}
+        page = ('<span>Parcel ID:</span>001001  00001<span>Location</span>615 POPLAR<span>Mailing Address</span>%s'
+                '<span>This Information is as of:</span><span>Tax Sale ID:</span>TS2302')
+        e = parcel_evidence(page % '7092 Poplar Ave   Germantown TN 38138-2633', facts, TODAY)
+        self.assertEqual(e['mailing_address'], '7092 POPLAR AVE GERMANTOWN TN 38138-2633')
+        self.assertEqual(parcel_evidence(page % 'PO BOX 12 MEMPHIS TN 38101', facts, TODAY)['mailing_address'],
+                         'PO BOX 12 MEMPHIS TN 38101')
+        for blank in ('', 'UNKNOWN', 'MEMPHIS TN 38101'):
+            self.assertIsNone(parcel_evidence(page % blank, facts, TODAY)['mailing_address'])
+
     def test_estimate_requires_current_county_realty_bill_for_exact_parcel(self):
         facts = {'sale_id': 'TS2302', 'parcel': '001001  00001', 'alt_parcel': '00100100000010'}
         bill = {'year': '2026', 'altParcelId': facts['alt_parcel'], 'classification': 'R',
