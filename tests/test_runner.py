@@ -491,6 +491,7 @@ class AlertRuleTests(unittest.TestCase):
             self._row("f", "failed", 1, err="Boom\nstack"), self._row("f", "failed", 13),
             self._row("once", "failed", 1), self._row("once", "ok", 13, staged=1),
             self._row("ghost", "running", 5),
+            self._row("orphan", "ok", 2, staged=1), self._row("orphan", "running", 24 * 20),   # killed job, finished since
             self._row("fz", "frozen_source", 1),
             self._row("to", "timed_out", 2),
             self._row("to2", "failed", 2, err="BotTimeout: to2 exceeded 600s"),
@@ -499,6 +500,7 @@ class AlertRuleTests(unittest.TestCase):
                          now=self.NOW, acknowledged={}, expected={})
         self.assertEqual(a["failed_twice"], ["f: Boom"])
         self.assertEqual(len(a["stuck_running"]), 1)
+        self.assertTrue(a["stuck_running"][0].startswith("ghost:"))
         self.assertEqual(a["frozen_source"], ["fz"])
         self.assertEqual(sorted(a["timed_out"]), ["to", "to2"])
 

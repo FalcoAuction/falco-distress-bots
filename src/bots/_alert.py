@@ -71,6 +71,9 @@ ACKNOWLEDGED: Dict[str, str] = {
     "tn_public_notice": "collection stopped: non-commercial terms; permitted replacement required",
     "tn_lis_pendens": "collection stopped with Tennessee Public Notice; coverage gap",
     "tn_boat_notice": "collection stopped with Tennessee Public Notice; coverage gap",
+    "knoxville_poh": "collection stopped 2026-12-15: city site blocks the shared agent; permission or records request required",
+    "shelby_receiver_roster": "collection stopped 2026-12-15: county site blocks the shared agent; permission or records request required",
+    "williamson_assessor": "collection stopped 2026-12-15: assessor search blocks scripted clients; permitted value source required",
     "tn_probate": "disabled 2026-05-06 pending a per-bot cap; the cap exists now, re-enabling is a decision",
 }
 
@@ -194,11 +197,12 @@ def build_alerts(
             out["failed_twice"].append(f"{bot}: {err[0][:120] if err else last_two[0].get('status')}")
 
         for r in runs:
-            if r.get("status") == "running":
-                st = _parse_ts(r.get("started_at"))
-                if st and now - st > STUCK_AFTER:
-                    out["stuck_running"].append(f"{bot}: running since {st.strftime('%m-%d %H:%M')} UTC")
-                    break
+            if r.get("status") != "running":
+                break   # a later finished run supersedes an older row left "running" by a killed job
+            st = _parse_ts(r.get("started_at"))
+            if st and now - st > STUCK_AFTER:
+                out["stuck_running"].append(f"{bot}: running since {st.strftime('%m-%d %H:%M')} UTC")
+                break
 
         if latest.get("status") == "frozen_source":
             out["frozen_source"].append(bot)
