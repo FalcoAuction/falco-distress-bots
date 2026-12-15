@@ -232,7 +232,11 @@ class MortgageAmortizerTests(Base):
             self.assertGreater(client.row(i)["mortgage_balance"], 0)
         self.assertNotIn("mortgage_balance_amortized", client.row(rid(1))["phone_metadata"])
         scan = client.staging_reads()[0]
-        self.assertNotIn("raw_payload", scan["select"])
+        # Only the card's recorded-debt list is read from raw_payload, never the whole payload.
+        columns = [c.strip() for c in scan["select"].split(",")]
+        self.assertNotIn("raw_payload", columns)
+        self.assertEqual([c for c in columns if "raw_payload" in c],
+                         ["known_debt:raw_payload->pilot_review->economics->known_debt"])
         self.assertIn(NOT_REJECTED, scan["filters"])
         self.assert_scan_is_light(client, IN_PLAY_WORK, IN_PLAY_WORK)
         self.assert_other_keys_kept(client, IN_PLAY_WORK)

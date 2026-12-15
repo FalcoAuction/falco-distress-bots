@@ -90,12 +90,17 @@ def _is_defensible(pm: Dict[str, Any]) -> tuple:
         return True, "ustitlesearch_rod"
     sig = pm.get("mortgage_signal") or {}
     if not isinstance(sig, dict):
-        return False, ""
+        sig = {}
     src = sig.get("source")
     if src == "ustitlesearch_rod":
         return True, "ustitlesearch_rod"
     if src == "nashville_ledger_extracted":
         return True, "nashville_ledger_extracted"
+    # A balance scheduled from a recorded deed of trust the lane card cites
+    # (register index or published notice) is an estimate from a recorded fact.
+    amortized = pm.get("mortgage_balance_amortized") or {}
+    if isinstance(amortized, dict) and amortized.get("source") == "recorded_deed_of_trust" and amortized.get("source_label"):
+        return True, "recorded_deed_of_trust"
     # HMDA identifies a possible origination, never a verified current balance.
     return False, ""
 

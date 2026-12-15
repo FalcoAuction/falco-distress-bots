@@ -10,7 +10,11 @@ Inputs (in priority order):
      + loan_term  (HMDA-anchored — uses exact rate + term)
   2. rod_lookup.original_principal + document_date  (ROD-verified — uses
      TN-average 30Y rate for the origination year)
-  3. nashville_ledger extracted.original_principal + structured.trust_date
+  3. the lane card's recorded deed of trust (raw_payload.pilot_review.
+     economics.known_debt, kind mortgage_original: the amount and date a
+     county register index or a published sale notice states, with its
+     source) — uses TN-average rate from the recorded date
+  4. nashville_ledger extracted.original_principal + structured.trust_date
      (notice-extracted — uses TN-average rate)
 
 Writes:
@@ -44,7 +48,8 @@ from ._provenance import record_field
 from ..enrichment.lien_stack import DEFAULT_RATE, TN_AVG_30Y_RATES  # noqa: E402
 # Only balances built from a recorded loan document reach mortgage_balance,
 # the column the lead quality rules read for equity.
-PROMOTE_SOURCES = {"ustitlesearch_rod", "nashville_ledger_extracted"}
+RECORDED_DOT = "recorded_deed_of_trust"
+PROMOTE_SOURCES = {"ustitlesearch_rod", "nashville_ledger_extracted", RECORDED_DOT}
 DEFAULT_TERM_YEARS = 30
 
 
@@ -96,7 +101,35 @@ def _years_elapsed(origination_iso: str) -> Optional[float]:
         return None
 
 
-def _resolve_origination(pm: Dict[str, Any]) -> Dict[str, Any]:
+def recorded_loan(raw: Any) -> Optional[Dict[str, Any]]:
+    """The recorded original loan on the lane card, or None.
+
+    Reads only entries the lane review wrote as mortgage_original with an
+    amount, a recording date and a named source. With several, the most
+    recently recorded one is used (the loan a current sale notice enforces
+    is usually the latest), and how many were on the card is kept."""
+    review = raw.get("pilot_review") if isinstance(raw, dict) else None
+    economics = review.get("economics") if isinstance(review, dict) else None
+    debts = economics.get("known_debt") if isinstance(economics, dict) else None
+    found = []
+    for d in debts if isinstance(debts, list) else []:
+        if not isinstance(d, dict) or d.get("kind") != "mortgage_original":
+            continue
+        amount, day = _to_float(d.get("amount")), str(d.get("as_of") or "")[:10]
+        source = d.get("source") if isinstance(d.get("source"), dict) else {}
+        try:
+            date.fromisoformat(day)
+        except ValueError:
+            continue
+        if amount and amount > 0 and source.get("label"):
+            found.append({"original_principal": amount, "loan_date": day,
+                          "source_label": source["label"], "source_url": source.get("url")})
+    if not found:
+        return None
+    return {**max(found, key=lambda f: f["loan_date"]), "recorded_loans_on_card": len(found)}
+
+
+def _resolve_origination(pm: Dict[str, Any], raw: Any = None) -> Dict[str, Any]:
     """Return the best available (principal, year, rate, term, source)
     from the lead's phone_metadata. Recorded documents first: ROD > notice >
     HMDA. HMDA is a statistical match, kept only as a fallback hint."""
@@ -124,7 +157,21 @@ def _resolve_origination(pm: Dict[str, Any]) -> Dict[str, Any]:
                 "confidence": 0.85,
             }
 
-    # Second: the foreclosure notice's recorded loan amount
+    # Second: the recorded deed of trust on the lane card, with its source
+    loan = recorded_loan(raw)
+    if loan:
+        year_int = int(loan["loan_date"][:4])
+        return {
+            **loan,
+            "origination_year": year_int,
+            "rate_pct": TN_AVG_30Y_RATES.get(year_int, DEFAULT_RATE),
+            "term_years": DEFAULT_TERM_YEARS,
+            "method": "recorded_dot+tn_avg_rate",
+            "source": RECORDED_DOT,
+            "confidence": 0.8,
+        }
+
+    # Third: the foreclosure notice's recorded loan amount
     if isinstance(sig, dict) and sig.get("source") == "nashville_ledger_extracted":
         principal = _to_float(sig.get("amount"))
         # trust_date from raw_payload.structured (need to fetch from lead)
@@ -166,7 +213,7 @@ def _resolve_origination(pm: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
-def _defensible_source(pm: Dict[str, Any]) -> bool:
+def _defensible_source(pm: Dict[str, Any], raw: Any = None) -> bool:
     """Only leads whose mortgage figure came from a recorded or matched
     source are amortized: a Register of Deeds lookup, an anchored HMDA match,
     or a figure printed in a Nashville Ledger notice."""
@@ -180,7 +227,7 @@ def _defensible_source(pm: Dict[str, Any]) -> bool:
         isinstance(sig, dict)
         and sig.get("source") == "nashville_ledger_extracted"
     )
-    return bool(pm.get("rod_lookup") or is_hmda_anchored or is_nl)
+    return bool(pm.get("rod_lookup") or is_hmda_anchored or is_nl or recorded_loan(raw))
 
 
 class MortgageAmortizerBot(BotBase):
@@ -224,7 +271,8 @@ class MortgageAmortizerBot(BotBase):
                     # full row is fetched only for leads that pass the gate.
                     r = client.table(table).select(
                         "id, rod_lookup:phone_metadata->rod_lookup, "
-                        "mortgage_signal:phone_metadata->mortgage_signal"
+                        "mortgage_signal:phone_metadata->mortgage_signal, "
+                        "known_debt:raw_payload->pilot_review->economics->known_debt"
                     )
                     if table == STAGING:
                         r = r.neq("staging_status", "rejected")
@@ -232,7 +280,8 @@ class MortgageAmortizerBot(BotBase):
                     rows = getattr(r, "data", None) or []
                     if not rows:
                         break
-                    wanted = [x["id"] for x in rows if _defensible_source(x)]
+                    wanted = [x["id"] for x in rows if _defensible_source(
+                        x, {"pilot_review": {"economics": {"known_debt": x.get("known_debt")}}})]
                     full = full_rows(
                         client, table,
                         "id, county, phone_metadata, mortgage_balance, "
@@ -244,11 +293,11 @@ class MortgageAmortizerBot(BotBase):
                         if not isinstance(pm, dict):
                             continue
                         # Only process defensible-source leads
-                        if not _defensible_source(pm):
+                        if not _defensible_source(pm, lead.get("raw_payload")):
                             continue
 
                         attempted += 1
-                        origination = _resolve_origination(pm)
+                        origination = _resolve_origination(pm, lead.get("raw_payload"))
 
                         # Special case: NL needs trust_date from raw_payload
                         if origination.get("source") == "nashville_ledger_extracted":
@@ -271,6 +320,8 @@ class MortgageAmortizerBot(BotBase):
                             date.today().year - origination["origination_year"]
                             + 0.5  # mid-year estimate
                         )
+                        if origination.get("loan_date"):   # a recorded date: no mid-year guess
+                            years_elapsed = _years_elapsed(origination["loan_date"]) or 0
                         if years_elapsed < 0:
                             years_elapsed = 0
                         current_balance = amortize(
@@ -296,6 +347,13 @@ class MortgageAmortizerBot(BotBase):
                             "confidence": origination.get("confidence", 0.65),
                             "computed_at": datetime.now(timezone.utc).isoformat(),
                         }
+                        if origination["source"] == RECORDED_DOT:
+                            amort_record.update(
+                                loan_date=origination["loan_date"], source_label=origination["source_label"],
+                                source_url=origination.get("source_url"),
+                                recorded_loans_on_card=origination["recorded_loans_on_card"], is_estimate=True,
+                                basis=("Scheduled balance of the recorded original loan at the average 30-year rate "
+                                       "for its year. Not a payoff: a loan in default usually owes more."))
                         amortized += 1
 
                         if sample:
