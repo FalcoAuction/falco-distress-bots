@@ -11,6 +11,15 @@ class HudHomeStoreTests(unittest.TestCase):
            "propertyAddress": "101 Main St", "propertyCity": "Bartlett",
            "listPrice": "120000", "bidOpenDate": "11/23/2026"}
 
+    def setUp(self):
+        # The source is stopped (robots.txt disallows all). These tests keep
+        # the parser honest for the day the site permits reading again.
+        lifted = patch.dict("src.bots._source_access.STOPPED")
+        lifted.start()
+        self.addCleanup(lifted.stop)
+        from src.bots import _source_access
+        _source_access.STOPPED.pop("hud_reo", None)
+
     def page(self, rows, state="TN"):
         payload = html.escape(json.dumps(rows), quote=True)
         return Mock(status_code=200, content=(

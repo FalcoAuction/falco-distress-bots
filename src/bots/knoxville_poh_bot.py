@@ -347,6 +347,11 @@ def review_patch(row, evidence):
     return None if metadata == pm else {"phone_metadata": metadata}
 
 def run() -> dict:
+    # Stopped sources are not fetched at all: no request to the refusing host
+    # and no headless-browser status lookup behind it.
+    from ._source_access import stopped, stop_result
+    if stopped(KnoxvillePohBot.name):
+        return {"name": KnoxvillePohBot.name, **stop_result(KnoxvillePohBot.name)}
     bot = KnoxvillePohBot()
     return bot.run()
 
