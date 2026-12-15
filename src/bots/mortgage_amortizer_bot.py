@@ -129,6 +129,37 @@ def recorded_loan(raw: Any) -> Optional[Dict[str, Any]]:
     return {**max(found, key=lambda f: f["loan_date"]), "recorded_loans_on_card": len(found)}
 
 
+def vendor_loan(pm: Any) -> Optional[Dict[str, Any]]:
+    """The recorded loan in a stored RealEstateAPI property record, or None.
+
+    Only an open loan that carries its recording reference (instrument, or
+    book and page), an amount and a recording date counts: without the
+    reference it is a vendor's figure, not a citation of a recorded document.
+    The first-position loan is used; with no position given, the latest."""
+    record = pm.get("realestateapi_property") if isinstance(pm, dict) else None
+    loans = record.get("loans") if isinstance(record, dict) and record.get("outcome") == "hit" else None
+    found = []
+    for m in loans if isinstance(loans, list) else []:
+        if not isinstance(m, dict) or not m.get("instrument"):
+            continue
+        amount, day = _to_float(m.get("amount")), str(m.get("recorded") or "")[:10]
+        try:
+            date.fromisoformat(day)
+        except ValueError:
+            continue
+        if amount and amount > 0:
+            found.append((m, amount, day))
+    if not found:
+        return None
+    first = [f for f in found if str(f[0].get("position") or "").lower().startswith(("first", "1"))]
+    m, amount, day = max(first or found, key=lambda f: f[2])
+    label = f"RealEstateAPI property record: deed of trust {m['instrument']}, recorded {day}"
+    if m.get("lender"):
+        label += f", {m['lender']}"
+    return {"original_principal": amount, "loan_date": day, "source_label": label, "source_url": None,
+            "recorded_loans_on_card": len(found), "rate_pct": _to_float(m.get("rate_pct"))}
+
+
 def _resolve_origination(pm: Dict[str, Any], raw: Any = None) -> Dict[str, Any]:
     """Return the best available (principal, year, rate, term, source)
     from the lead's phone_metadata. Recorded documents first: ROD > notice >
@@ -169,6 +200,21 @@ def _resolve_origination(pm: Dict[str, Any], raw: Any = None) -> Dict[str, Any]:
             "method": "recorded_dot+tn_avg_rate",
             "source": RECORDED_DOT,
             "confidence": 0.8,
+        }
+
+    # Then: the same recorded document as a data vendor's record carries it
+    loan = vendor_loan(pm)
+    if loan:
+        year_int = int(loan["loan_date"][:4])
+        rate = loan.pop("rate_pct")
+        return {
+            **loan,
+            "origination_year": year_int,
+            "rate_pct": rate if rate and 1 <= rate <= 20 else TN_AVG_30Y_RATES.get(year_int, DEFAULT_RATE),
+            "term_years": DEFAULT_TERM_YEARS,
+            "method": "vendor_recorded_dot+recorded_rate" if rate and 1 <= rate <= 20 else "vendor_recorded_dot+tn_avg_rate",
+            "source": RECORDED_DOT,
+            "confidence": 0.75,
         }
 
     # Third: the foreclosure notice's recorded loan amount
@@ -227,7 +273,7 @@ def _defensible_source(pm: Dict[str, Any], raw: Any = None) -> bool:
         isinstance(sig, dict)
         and sig.get("source") == "nashville_ledger_extracted"
     )
-    return bool(pm.get("rod_lookup") or is_hmda_anchored or is_nl or recorded_loan(raw))
+    return bool(pm.get("rod_lookup") or is_hmda_anchored or is_nl or recorded_loan(raw) or vendor_loan(pm))
 
 
 class MortgageAmortizerBot(BotBase):
@@ -272,7 +318,8 @@ class MortgageAmortizerBot(BotBase):
                     r = client.table(table).select(
                         "id, rod_lookup:phone_metadata->rod_lookup, "
                         "mortgage_signal:phone_metadata->mortgage_signal, "
-                        "known_debt:raw_payload->pilot_review->economics->known_debt"
+                        "known_debt:raw_payload->pilot_review->economics->known_debt, "
+                        "realestateapi_property:phone_metadata->realestateapi_property"
                     )
                     if table == STAGING:
                         r = r.neq("staging_status", "rejected")
@@ -352,8 +399,10 @@ class MortgageAmortizerBot(BotBase):
                                 loan_date=origination["loan_date"], source_label=origination["source_label"],
                                 source_url=origination.get("source_url"),
                                 recorded_loans_on_card=origination["recorded_loans_on_card"], is_estimate=True,
-                                basis=("Scheduled balance of the recorded original loan at the average 30-year rate "
-                                       "for its year. Not a payoff: a loan in default usually owes more."))
+                                basis=("Scheduled balance of the recorded original loan at "
+                                       + ("its recorded rate" if origination["method"].endswith("recorded_rate")
+                                          else "the average 30-year rate for its year")
+                                       + ". Not a payoff: a loan in default usually owes more."))
                         amortized += 1
 
                         if sample:
