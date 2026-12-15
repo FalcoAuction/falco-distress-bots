@@ -91,6 +91,14 @@ class MainStreetMediaTests(unittest.TestCase):
             "Current Owner(s) of Property: LEE SAMPLE Street Address: 47 Sample Rd, Murfreesboro, TN 37128 Parcel ID: 1-2"])
         self.assertEqual((b["county"], b["address"], b["sale_date"], b["owner"]),
                          ("rutherford", "47 Sample Rd, Murfreesboro, TN 37128", "2026-12-03", "LEE SAMPLE"))
+
+    def test_davidson_trustee_sales_are_staged_now_that_the_ledger_is_stopped(self):
+        lines = ["SUBSTITUTE TRUSTEE'S SALE Sale at public auction will be on January 14, 2027 on or about 11:00AM local time,",
+                 "The following real estate located in Davidson County, Tennessee, will be sold.",
+                 "Current Owner(s) of Property: LEE SAMPLE Street Address: 47 Sample Rd, Nashville, TN 37211 Parcel ID: 1-2"]
+        leads = msm.MainStreetMediaBot()._leads("https://example.invalid/p/", "davidson", date(2026, 12, 10), 0, lines)
+        self.assertEqual([(l.distress_type, l.county, l.trustee_sale_date, l.property_address) for l in leads],
+                         [("TRUSTEE_NOTICE", "davidson", "2027-01-14", "47 Sample Rd, Nashville, TN 37211")])
         self.assertIsNone(msm.trustee_sale(["NOTICE OF SUBSTITUTE TRUSTEE'S SALE", "Land described by metes and bounds only."]))
         self.assertIsNone(msm.trustee_sale(["PUBLIC NOTICE", "The Beer Board will meet on November 12, 2026 at 5:30 p.m."]))
         self.assertEqual(msm.address_key("12 Example Ct., Clarksville, TN"), "12 EXAMPLE CT")
