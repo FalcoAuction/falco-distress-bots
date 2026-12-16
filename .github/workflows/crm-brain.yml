@@ -1,0 +1,46 @@
+name: CRM brain
+
+on:
+  workflow_dispatch:
+  schedule:
+    # 11:40 UTC, after the daily pipeline and the pre-trace check.
+    - cron: "40 11 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: falco-crm-brain
+  cancel-in-progress: false
+
+jobs:
+  brain:
+    # Off until the crm_brain_runs table exists and ANTHROPIC_API_KEY is set.
+    if: github.ref == 'refs/heads/main' && vars.CRM_BRAIN_ENABLED == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      FALCO_BRAIN_ENABLED: "1"
+      FALCO_BRAIN_MONTHLY_USD: ${{ vars.FALCO_BRAIN_MONTHLY_USD || '40' }}
+      FALCO_PAID_DATA_ENABLED: "0"
+      FALCO_OUTREACH_ENABLED: "0"
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: |
+          python -m pip install --upgrade 'pip>=26.2.0'
+          python -m pip install -r requirements.txt
+      - name: Rank cleared leads and write research notes
+        run: python -m src.bots.crm_brain_worker --write --out brain-run.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: crm-brain-result
+          path: brain-run.json
+          retention-days: 14
