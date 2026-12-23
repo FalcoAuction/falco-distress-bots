@@ -138,7 +138,7 @@ class HmdaEnricherBot(BotBase):
         try:
             data = _assessor_sale_data.resolve(address, county, owner=owner)
         except Exception as e:
-            self.logger.warning(f"sale-data fetch failed {address!r}: {e}")
+            self.logger.warning(f"sale-data fetch failed: {type(e).__name__}")
             data = {}
         self._sale_cache[key] = data
         return data
@@ -505,7 +505,7 @@ class HmdaEnricherBot(BotBase):
             self._tract_cache[address] = geoid
             return geoid
         except Exception as e:
-            self.logger.warning(f"geocode failed for {address!r}: {e}")
+            self.logger.warning(f"geocode failed: {type(e).__name__}")
             self._tract_cache[address] = None
             return None
 

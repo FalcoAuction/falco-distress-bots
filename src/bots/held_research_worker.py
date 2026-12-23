@@ -17,6 +17,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from dateutil.tz import gettz
 
+from ._public_job import public_job
 from ._base import _supabase
 from ._held_research import eligible, fingerprint, next_question, task, digest, card_for, stable
 from ._held_research_sources import FreeCountySources, SourceUnavailable
@@ -409,6 +410,22 @@ def run(client, *, write=False, limit=10, budget_seconds=600, today=None, resear
     return report
 
 
+def public_result(result):
+    """The run without lead contents: ids, statuses and counts only. An allowlist,
+    so a field added later stays out until it is named here."""
+    out = {k: result.get(k) for k in ("discovered", "write", "by_lane", "source_unavailable", "unread", "needs_attention")}
+    out["qualification"] = {k: len(v) if isinstance(v, (list, dict)) else v
+                            for k, v in (result.get("qualification") or {}).items() if not isinstance(v, str)}
+    out["results"] = []
+    for r in result.get("results") or []:
+        finish = r.get("finish") if isinstance(r.get("finish"), dict) else {}
+        checks = (r.get("research") or {}).get("free_source_checks") if isinstance(r.get("research"), dict) else None
+        out["results"].append({"lead_id": r.get("lead_id"), "status": r.get("status"), "reason": r.get("reason"),
+                               "finish_ok": finish.get("ok"), "patched": finish.get("patched"),
+                               "source_checks": len(checks or [])})
+    return out
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
@@ -431,7 +448,7 @@ def main():
         raise SystemExit("IDs must be a unique list of 1 to 50 staging IDs")
     result = run(client, write=args.write, limit=args.limit, research_preview=args.research_preview, ids=ids)
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(json.dumps(result, indent=2, default=str), encoding="utf-8")
+    args.out.write_text(json.dumps(public_result(result) if public_job() else result, indent=2, default=str), encoding="utf-8")
     print(json.dumps({"discovered": result["discovered"], "processed": len(result["results"]), "write": args.write}))
     if result.get("needs_attention"):
         raise SystemExit(1)

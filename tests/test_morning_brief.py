@@ -324,12 +324,12 @@ class _Broken:
 
 
 class Running(unittest.TestCase):
-    def run_bot(self, client, dry_run, key="re_test"):
+    def run_bot(self, client, dry_run, key="re_test", public=""):
         sent = []
         out = io.StringIO()
         with patch.object(mb, "_supabase", return_value=client), patch.object(_base, "_supabase", return_value=client), \
                 patch.object(mb._alert, "send_email", side_effect=lambda s, t: sent.append((s, t)) or bool(key)), \
-                patch.dict(os.environ, {"RESEND_API_KEY": key}), \
+                patch.dict(os.environ, {"RESEND_API_KEY": key, "GITHUB_ACTIONS": public}), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
             result = mb.MorningBriefBot().run(dry_run=dry_run, now=NOW)
         return result, sent, out.getvalue()
@@ -352,6 +352,13 @@ class Running(unittest.TestCase):
         self.assertEqual((table, row["bot_source"], row["status"]), ("bot_run_health", "morning_brief", "ok"))
         self.assertEqual(sorted(row["notes"]["cards"]), ["a1", "a2", "a3", "a4", "a5"])
         self.assertEqual(result["status"], "ok")
+
+    def test_a_public_job_emails_the_brief_but_never_prints_it(self):
+        _, sent, private = self.run_bot(fixture(), dry_run=False)
+        _, public_sent, printed = self.run_bot(fixture(), dry_run=False, public="true")
+        self.assertEqual(public_sent, sent)
+        self.assertGreater(len(private.splitlines()), 10)
+        self.assertEqual(len(printed.splitlines()), 1)
 
     def test_missing_key_prints_and_stores_nothing(self):
         client = fixture()
