@@ -136,10 +136,26 @@ SALE_DATE_RE = re.compile(
     re.IGNORECASE)
 
 
+_INTERRUPTED_RE = re.compile(
+    r"\b(?:sale (?:is|has been|was) (?:hereby )?(cancelled|canceled|postponed|continued|withdrawn)"
+    r"|notice of (cancellation|postponement) of (?:the )?(?:trustee['’]s )?sale)\b", re.I)
+_CONDITION_RE = re.compile(r"\b(?:if|should|unless|in the event|event that|whether|until)\b[^.;]{0,40}$", re.I)
+
+
+def interrupted(text: str) -> Optional[str]:
+    """'cancelled' or 'postponed' when the notice itself says so. The usual
+    clause about what happens if a sale is postponed says nothing."""
+    for match in _INTERRUPTED_RE.finditer(text or ""):
+        if _CONDITION_RE.search(text[:match.start()][-60:]):
+            continue
+        word = (match[1] or match[2]).lower()
+        return "postponed" if word in ("postponed", "continued", "postponement") else "cancelled"
+    return None
+
+
 def sale_date(text: str) -> Optional[str]:
     """Return a calendar-valid date only when explicit sale dates agree."""
-    if re.search(r"\b(?:sale (?:is|has been|was) (?:hereby )?(?:cancelled|canceled|postponed|continued|withdrawn)"
-                 r"|notice of (?:cancellation|postponement) of (?:the )?(?:trustee['’]s )?sale)\b", text or "", re.I):
+    if _INTERRUPTED_RE.search(text or ""):
         return None
     dates = set()
     for match in SALE_DATE_RE.finditer(text or ""):
