@@ -40,6 +40,7 @@ import re
 from datetime import date, datetime, timedelta
 from typing import List, Optional, Tuple
 
+from . import _source_line as source_line
 from ._base import BotBase, LeadPayload
 from ._mackie_refresh import inspect_report, finalize_report, report_as_of, refresh_staging
 
@@ -400,6 +401,11 @@ class MackieWolfTrusteeBot(BotBase):
                 f"report={report_date.isoformat()}"
             )
 
+            # The listing as printed, through its CITY TN ZIP line. The last
+            # record runs to the end of the file, footer included.
+            tail = next((k for k, l in enumerate(record) if re.search(r"\bTN\s+\d{5}\b", l)), 0)
+            printed = source_line.line(" ".join(record[:tail + 1]), date.today())
+
             leads.append(LeadPayload(
                 bot_source="mackie_wolf_trustee",
                 pipeline_lead_key=lead_key,
@@ -416,6 +422,7 @@ class MackieWolfTrusteeBot(BotBase):
                     "sale_platform": sale_platform,
                     "report_date": report_date.isoformat(),
                     "scraped_at": datetime.utcnow().isoformat() + "Z",
+                    **source_line.lines(listing=printed),
                 },
                 source_url=source_url,
             ))

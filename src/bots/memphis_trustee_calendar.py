@@ -7,6 +7,7 @@ from dateutil.tz import gettz
 from bs4 import BeautifulSoup
 
 from ._base import BotBase, _supabase, guard_phone_metadata
+from ._page_store import recorded
 
 URL = "https://sales.thefoundationlegalgroup.com/"
 FIRM = "Foundation Legal Group, LLP"
@@ -64,6 +65,7 @@ def parse_calendar(page, start, end):
 def load_calendar(start, end):
     filters = {"ddlState": "TN", "txtRangeBegin": start.isoformat(), "txtRangeEnd": end.isoformat()}
     with requests.Session() as session:
+        recorded(session)
         response = session.get(URL, timeout=12)
         for control, data in [
             ("cbAcceptTerms", {"__EVENTTARGET": "cbAcceptTerms", "cbAcceptTerms": "on"}),

@@ -155,6 +155,12 @@ def refresh_patch(row, report, lead=None, conflict=False):
     tracking = dict(pm.get('notice_tracking') or {})
     tracking.update(evidence, case_number=file_no, published_sale_date=lead.trustee_sale_date,
                     last_seen_at=report['checked_at'], last_seen_by=WRITER)
+    # A row staged before lines were kept, or whose date moved, gets the
+    # current one. A line that no longer matches the date is never left behind.
+    tracking.pop('source_line', None)
+    printed = ((lead.raw_payload or {}).get('source_lines') or {}).get('listing')
+    if printed:
+        tracking['source_line'] = printed
     pm['notice_tracking'] = tracking
     patch = {'phone_metadata': pm, 'trustee_sale_date': lead.trustee_sale_date}
     if 'sale_date_last_seen_at' in row:

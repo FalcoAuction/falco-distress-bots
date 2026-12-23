@@ -62,6 +62,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from dateutil.tz import gettz
 
+from . import _source_line as source_line
 from . import rubin_lublin_list
 from ._base import BotBase, BotTimeout, LeadPayload, _supabase, guard_phone_metadata
 from ._regions import TN_FIPS
@@ -127,7 +128,8 @@ def leads_from(listings: List[Dict[str, Any]], read_at: datetime) -> Tuple[List[
             admin_notes=f"bot_source={NAME} · file#={item.get('file') or 'none'} · list read {read_at.date().isoformat()}",
             raw_payload={"file_no": item.get("file"), "county": item["county"], "street": item["street"],
                          "city": item["city"], "zip": item["zip"], "sale_hours": item.get("hours"),
-                         "sale_venue": item.get("bid"), "scraped_at": read_at.isoformat()},
+                         "sale_venue": item.get("bid"), "scraped_at": read_at.isoformat(),
+                         **source_line.lines(listing=source_line.line(item.get("line"), read_at.date()))},
             source_url=rubin_lublin_list.URL))
     return leads, notes
 
@@ -167,6 +169,11 @@ def refresh_patch(row: Dict[str, Any], lead: LeadPayload, seen_at: str) -> Optio
         tracking["prior_sale_dates"] = [d for d in earlier if d != lead.trustee_sale_date]
     tracking.update(case_number=(lead.raw_payload or {}).get("file_no"), published_sale_date=lead.trustee_sale_date,
                     report_url=rubin_lublin_list.URL, last_seen_at=seen_at, last_seen_by=NAME)
+    # The row as printed today: a stored line must never outlive its date.
+    tracking.pop("source_line", None)
+    printed = ((lead.raw_payload or {}).get(source_line.KEY) or {}).get("listing")
+    if printed:
+        tracking["source_line"] = printed
     pm["notice_tracking"] = tracking
     patch["phone_metadata"] = pm
     return patch

@@ -11,9 +11,10 @@ from uuid import NAMESPACE_URL, uuid5
 
 from bs4 import BeautifulSoup
 
-from ._base import BotBase, LeadPayload, _supabase
+from ._base import BotBase, BotTimeout, LeadPayload, _supabase
 from ._court_notices import extract_probate, probate_review
-from ._trustee_notice import sale_date
+from ._sale_events import event, record
+from ._trustee_notice import interrupted, sale_date
 
 
 HCH_BASE = "https://www.hamiltoncountyherald.com"
@@ -171,7 +172,7 @@ class HamiltonCountyHeraldBot(BotBase):
         if client is None:
             return 0, 0
         table = client.table("homeowner_requests_staging")
-        keys, documents, print_controls = set(), set(), set()
+        keys, documents, print_controls = set(), set(), {}
         cursor = None
         while True:
             query = table.select("id,pipeline_lead_key,distress_type,body:raw_payload->>body").eq("bot_source", self.name)
@@ -183,7 +184,7 @@ class HamiltonCountyHeraldBot(BotBase):
                 if row.get("body"):
                     documents.add(_document_key(row["distress_type"], row["body"], row["pipeline_lead_key"]))
                     if control := _print_control(row["body"]):
-                        print_controls.add((row["distress_type"], control))
+                        print_controls[(row["distress_type"], control)] = row["id"]
             if len(rows) < 200:
                 break
             cursor = rows[-1]["id"]
@@ -196,6 +197,7 @@ class HamiltonCountyHeraldBot(BotBase):
             if control and (lead.distress_type, control) in print_controls:
                 self.logger.warning("Held changed Herald reprint %s, notice %s for review", control,
                                     lead.raw_payload["notice_id"])
+                self._record_interrupted(client, print_controls[(lead.distress_type, control)], lead)
                 continue
             row = lead.as_db_row(scraper_run_id=self.run_id)
             # The table has a unique id, but no unique source/lead-key index.
@@ -205,13 +207,28 @@ class HamiltonCountyHeraldBot(BotBase):
             keys.add(lead.pipeline_lead_key)
             documents.add(digest)
             if control:
-                print_controls.add((lead.distress_type, control))
+                print_controls[(lead.distress_type, control)] = row["id"]
         added = 0
         for start in range(0, len(inserts), 50):
             result = table.upsert(inserts[start:start + 50], on_conflict="id",
                                   ignore_duplicates=True, default_to_null=False).execute()
             added += len(result.data)
         return added, len(leads) - added
+
+    def _record_interrupted(self, client, staging_id, lead):
+        """A held reprint that says the sale is off or postponed is news about
+        the record already on file, even though its text is not staged."""
+        kind = interrupted(lead.raw_payload["body"])
+        if not kind:
+            return
+        try:
+            day = lead.raw_payload.get("advertised_auction_date")
+            seen = f"{lead.raw_payload['publication_date']}T12:00:00+00:00"
+            record(client, [event(staging_id, kind, self.name, seen, old=day)])
+        except BotTimeout:
+            raise
+        except Exception as exc:  # noqa: BLE001  the notices themselves still land
+            self.logger.warning("Sale change not recorded (%s)", type(exc).__name__)
 
     def _build_lead(self, nid, pub_date, section):
         param = f"{pub_date.month}/{pub_date.day}/{pub_date.year}"
