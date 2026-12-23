@@ -49,6 +49,8 @@ except ImportError:
     print("[bot-base] ERROR: requests not installed. Run: pip install requests", file=sys.stderr)
     raise
 
+from ._page_store import recorded
+
 
 def guard_phone_metadata(query, original):
     """Compare the entire JSON snapshot before replacing it, including manual edits."""
@@ -220,7 +222,8 @@ def make_session(user_agent: str = FALCO_USER_AGENT) -> requests.Session:
         "User-Agent": user_agent,
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
     })
-    return session
+    # Off unless FALCO_RECORD_PAGES=1 on your own machine (see _page_store.py).
+    return recorded(session)
 
 
 # ─────────────────────────────── BotBase ────────────────────────────────────
@@ -269,6 +272,7 @@ class BotBase:
         self.session = (
             make_session(self.user_agent) if self.user_agent else make_session()
         )
+        self.session.falco_bot = self.name      # names the capture when pages are recorded
         self.logger = logging.getLogger(f"bot.{self.name}")
         if not self.logger.handlers:
             handler = logging.StreamHandler()

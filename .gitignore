@@ -36,3 +36,6 @@ data/asset_discovery/
 
 # Samples saved by src.bots.new_source (real names and addresses)
 data/source_samples/
+
+# Saved source pages and replay results (names and addresses; this repo is public)
+data/page_replay/
