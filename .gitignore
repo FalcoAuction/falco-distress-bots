@@ -33,3 +33,5 @@ data/davidson_tax_sale/
 # Florida DOR parcel roll cache (rebuilt from the free DOR portal)
 data/fl_dor/
 data/asset_discovery/
+# Saved source pages and replay results (names and addresses; this repo is public)
+data/page_replay/
