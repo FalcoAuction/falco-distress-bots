@@ -46,6 +46,8 @@ from typing import Any, Callable, Dict, List, Optional
 
 from requests.adapters import HTTPAdapter
 
+from ._source_access import blocked_url
+
 SUFFIXES = {"JR", "SR", "II", "III", "IV", "V"}
 _ENTITY_RE = re.compile(r"\b(TRUST|TRUSTEE|TRS|LLC|L L C|INC|CORP|CORPORATION|COMPANY|CO|LP|LLP|PARTNERSHIP|ESTATE|BANK|CHURCH|ASSOCIATION|ASSN|PROPERTIES|HOLDINGS|INVESTMENTS)\b")
 _SEGMENT_SPLIT_RE = re.compile(r"\s*&\s*|\s+(?:AND|ETUX|ETVIR|ETAL|ET UX|ET VIR|ET AL)\b\s*")
@@ -54,9 +56,12 @@ _ALWAYS_ON = ("montgomery", "rutherford", "williamson")
 
 
 def supported_counties() -> tuple:
+    # Williamson's search host is on the access-policy stop list. Offering the
+    # county anyway made fetch() raise and ended the caller's whole run.
+    counties = tuple(c for c in _ALWAYS_ON if c != "williamson" or not blocked_url(WILLIAMSON_BASE))
     if os.environ.get("FALCO_SHELBY_OWNER_LOOKUP", "").strip() == "1":
-        return _ALWAYS_ON + ("shelby",)
-    return _ALWAYS_ON
+        return counties + ("shelby",)
+    return counties
 
 
 SUPPORTED_COUNTIES = _ALWAYS_ON  # static default; use supported_counties() at call time

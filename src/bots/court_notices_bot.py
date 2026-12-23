@@ -246,13 +246,24 @@ class CourtNoticesBot(ProbateNoticeBot):
         today = datetime.now(timezone.utc).date()
         leads: Dict[str, LeadPayload] = {}
         empty_editions: List[str] = []
+        editions_read = 0
         for pub in PUBLICATIONS:
+            unreachable = 0
             for d in edition_dates(today, pub["weekdays"], pub["lookback_days"]):
                 url = edition_url(pub, d)
-                res = self.fetch(url)
+                res = self.fetch(url, timeout=15)
                 if res is None or res.status_code != 200:
                     self.logger.warning(f"{pub['key']} {d}: fetch failed")
+                    # Each dead connection is retried for over a minute. Two in
+                    # a row is an outage: stop, or the run hits its time cap and
+                    # loses everything it did read.
+                    unreachable = unreachable + 1 if res is None else 0
+                    if unreachable >= 2:
+                        self.logger.warning(f"{pub['key']}: site unreachable, remaining editions left for the next run")
+                        break
                     continue
+                unreachable = 0
+                editions_read += 1
                 rows = cn.parse_court_rows(res.text)
                 if not rows:
                     empty_editions.append(f"{pub['key']} {d}")
@@ -264,6 +275,8 @@ class CourtNoticesBot(ProbateNoticeBot):
                         remember_notice(leads, lead)
         for tract in self._cheatham(today):
             leads.setdefault(tract.pipeline_lead_key, tract)
+        if not editions_read and not leads:
+            raise RuntimeError("no court notice edition could be read")
         if empty_editions:
             # A publication day with no court grid at all is either a quiet day
             # or a layout change; the frozen/zero-yield health checks catch a

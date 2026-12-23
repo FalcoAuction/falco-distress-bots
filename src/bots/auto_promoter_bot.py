@@ -149,12 +149,14 @@ class AutoPromoterBot(BotBase):
         live_keys: Set[str] = set()
         live_addr_owner: Set[tuple] = set()
         try:
-            page = 0
+            last_id = None
             while True:
-                r = client.table("homeowner_requests").select(
-                    "pipeline_lead_key, property_address, owner_name_records, full_name"
-                ).range(page * 1000, (page + 1) * 1000 - 1).execute()
-                rows = r.data or []
+                q = client.table("homeowner_requests").select(
+                    "id, pipeline_lead_key, property_address, owner_name_records, full_name"
+                ).order("id").limit(1000)
+                if last_id:
+                    q = q.gt("id", last_id)
+                rows = q.execute().data or []
                 if not rows:
                     break
                 for row in rows:
@@ -167,9 +169,12 @@ class AutoPromoterBot(BotBase):
                         live_addr_owner.add((addr, name))
                 if len(rows) < 1000:
                     break
-                page += 1
+                last_id = rows[-1]["id"]
         except Exception as e:
-            self.logger.warning(f"could not load live key index: {e}")
+            # Without the full index every duplicate check passes, so a
+            # read failure here would copy live leads in a second time.
+            self.logger.error(f"could not load live key index: {e}")
+            return self._fail(started, f"live_key_index_unread: {type(e).__name__}")
 
         self.logger.info(
             f"live key index: {len(live_keys)} pipeline_lead_keys, "
@@ -201,10 +206,13 @@ class AutoPromoterBot(BotBase):
         errors = 0
         attempted = 0
 
-        page = 0
+        # Page by id, not by offset: promoting a row takes it out of this
+        # filter, which shifts every later offset and skips unread rows.
+        last_id = None
+        read_error: Optional[str] = None
         while True:
             try:
-                r = (
+                q = (
                     client.table("homeowner_requests_staging")
                     .select("*")
                     # 'verified' = a human approved the row in /admin/staging.
@@ -212,11 +220,19 @@ class AutoPromoterBot(BotBase):
                     # leads sat in staging forever instead of reaching the
                     # dialer. Include them alongside untouched 'pending' rows.
                     .in_("staging_status", ["pending", "verified"])
-                    .range(page * 1000, (page + 1) * 1000 - 1)
-                    .execute()
+                    # Every path below needs both. Asking for them here keeps
+                    # about half the staging table from being downloaded.
+                    .not_.is_("property_address", "null")
+                    .not_.is_("distress_type", "null")
+                    .order("id")
+                    .limit(1000)
                 )
+                if last_id:
+                    q = q.gt("id", last_id)
+                r = q.execute()
             except Exception as e:
-                self.logger.warning(f"staging query page {page}: {e}")
+                self.logger.error(f"staging query after id {last_id}: {e}")
+                read_error = f"staging_read_incomplete: {type(e).__name__}"
                 break
             rows = getattr(r, "data", None) or []
             if not rows:
@@ -482,7 +498,7 @@ class AutoPromoterBot(BotBase):
 
             if len(rows) < 1000 or attempted >= max_per_run:
                 break
-            page += 1
+            last_id = rows[-1]["id"]
 
         self.logger.info(
             f"attempted={attempted} promoted={promoted} "
@@ -496,12 +512,13 @@ class AutoPromoterBot(BotBase):
         )
         finished = datetime.now(timezone.utc)
         self._report_health(
-            status="ok", started_at=started, finished_at=finished,
+            status="failed" if read_error else "ok", started_at=started, finished_at=finished,
             fetched_count=attempted, parsed_count=promoted,
             staged_count=promoted, duplicate_count=skipped_dup,
+            error_message=read_error,
         )
         return {
-            "name": self.name, "status": "ok",
+            "name": self.name, "status": "failed" if read_error else "ok", "error": read_error,
             "attempted": attempted, "promoted": promoted,
             "held_inventory_or_complaint": held_inventory_or_complaint,
             "held_johnson_board": held_johnson_board,

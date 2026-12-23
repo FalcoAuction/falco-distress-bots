@@ -16,6 +16,7 @@ from ._base import FALCO_USER_AGENT
 from ._cre_review import HAMILTON_TRUSTEE_URL, HAMILTON_ASSESSOR_URL
 from ._hamilton_tax_sale import list_url, info_url
 from . import _signer_lookup
+from ._hamilton_assessor_file import LayoutChanged, assessor_rows
 
 
 class SourceUnavailable(RuntimeError):
@@ -28,8 +29,16 @@ def validate_county_archive(url, content):
     required = {
         HAMILTON_TRUSTEE_URL: {"Map", "Group", "Parcel", "Bill Year", "Owner Name 1", "Grand Totals",
                               "Current County Owed", "Current Mun Owed", "Current Stw Owed", "E and R Pickup Owed"},
-        HAMILTON_ASSESSOR_URL: {"MAP", "GROUP", "PARCEL", "OWNER_NAME_1", "APPRAISED_VALUE"},
     }.get(url)
+    if url == HAMILTON_ASSESSOR_URL:
+        try:
+            if next(assessor_rows(content), None) is None:
+                raise SourceUnavailable("county_csv_empty_or_incomplete")
+        except LayoutChanged:
+            raise SourceUnavailable("county_csv_schema_changed") from None
+        except (zipfile.BadZipFile, csv.Error, EOFError):
+            raise SourceUnavailable("county_archive_unreadable") from None
+        return
     if required is None:
         return
     try:

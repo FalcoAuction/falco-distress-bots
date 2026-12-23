@@ -109,7 +109,7 @@ class WarnNoticesBot(BotBase):
         self._complete = False
         res = self.fetch(WARN_URL, allow_redirects=False)
         if res is None or res.status_code != 200:
-            raise RuntimeError("WARN index unavailable")
+            raise RuntimeError(f"WARN index unavailable (HTTP {res.status_code if res is not None else 'no response'})")
         records = parse_warn(res.text)
         today = datetime.now(timezone.utc).date()
         cutoff = (today - timedelta(days=LOOKBACK_DAYS)).isoformat()

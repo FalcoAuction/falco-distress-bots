@@ -33,8 +33,13 @@ class InventoryAndComplaintGates(unittest.TestCase):
         client = MagicMock()
         live, staging = MagicMock(), MagicMock()
         client.table.side_effect = {"homeowner_requests": live, "homeowner_requests_staging": staging}.__getitem__
-        live.select.return_value.range.return_value.execute.return_value.data = []
-        staging.select.return_value.in_.return_value.range.return_value.execute.return_value.data = [
+        for table in (live, staging):       # every filter returns the same query
+            query = table.select.return_value
+            query.not_ = query
+            for step in ("in_", "is_", "order", "limit", "gt"):
+                getattr(query, step).return_value = query
+        live.select.return_value.execute.return_value.data = []
+        staging.select.return_value.execute.return_value.data = [
             {"bot_source": source, "staging_status": status, "county": "Washington County",
              "phone": "6155551212", "property_address": "101 Main St", "owner_name_records": "Jane Smith"}
             for source in ("hud_reo", "mtn_cities_codes") for status in ("pending", "verified")]

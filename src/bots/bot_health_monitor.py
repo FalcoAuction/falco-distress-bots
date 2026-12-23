@@ -114,7 +114,7 @@ class BotHealthMonitor(BotBase):
                     if r.get("property_value"):
                         s["with_avm"] += 1
                     s["tables"].add(table)
-                    ingested = r.get("ingested_at") or r.get("created_at")
+                    ingested = r.get("ingested")
                     if ingested:
                         if not s["newest_ingest"] or ingested > s["newest_ingest"]:
                             s["newest_ingest"] = ingested
@@ -236,53 +236,20 @@ class BotHealthMonitor(BotBase):
         }
 
     def _fetch_all(self, client, table: str, src_col: str) -> List[Dict[str, Any]]:
-        out = []
-        PAGE_SIZE = 1000
-        MAX_PAGES = 20
-        for page in range(MAX_PAGES):
-            try:
-                q = (
-                    client.table(table)
-                    .select(f"id, {src_col}, property_value, ingested_at, created_at")
-                    .order("id")
-                    .range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE - 1)
-                    .execute()
-                )
-                rows = getattr(q, "data", None) or []
-                if not rows:
-                    break
-                out.extend(rows)
-                if len(rows) < PAGE_SIZE:
-                    break
-            except Exception as e:
-                # ingested_at / created_at may not exist on all tables —
-                # fall back to a smaller select.
-                if "column" in str(e).lower():
-                    try:
-                        q = (
-                            client.table(table)
-                            .select(f"id, {src_col}, property_value")
-                            .order("id")
-                            .range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE - 1)
-                            .execute()
-                        )
-                        rows = getattr(q, "data", None) or []
-                        if not rows:
-                            break
-                        out.extend(rows)
-                        if len(rows) < PAGE_SIZE:
-                            break
-                        continue
-                    except Exception as e2:
-                        self.logger.warning(
-                            f"fallback select on {table} page {page} failed: {e2}"
-                        )
-                        break
-                self.logger.warning(
-                    f"fetch on {table} page {page} failed: {e}"
-                )
-                break
-        return out
+        """Every row's source, value and arrival time, paged by id. Raises when
+        a page cannot be read: a partial count would read as a dead source."""
+        arrived = "staged_at" if table == "homeowner_requests_staging" else "submitted_at"
+        out: List[Dict[str, Any]] = []
+        last_id = None
+        while True:
+            q = client.table(table).select(f"id, {src_col}, property_value, ingested:{arrived}").order("id").limit(1000)
+            if last_id:
+                q = q.gt("id", last_id)
+            rows = getattr(q.execute(), "data", None) or []
+            out.extend(rows)
+            if len(rows) < 1000:
+                return out
+            last_id = rows[-1]["id"]
 
 
 def run() -> dict:

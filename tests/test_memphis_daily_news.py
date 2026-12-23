@@ -8,6 +8,20 @@ from src.bots.memphis_daily_news_bot import MemphisDailyNewsBot, MDN_BASE
 DAY = date(2026, 11, 20)
 
 
+class _Today(date):
+    """The notices below advertise a December 2026 sale; hold the clock at DAY."""
+
+    @classmethod
+    def today(cls):
+        return DAY
+
+
+def hold_clock(case):
+    clock = patch("src.bots.memphis_daily_news_bot.date", _Today)
+    clock.start()
+    case.addCleanup(clock.stop)
+
+
 def index(fid="FD123", day="11%2f20%2f2026", sale="12/18/2026"):
     return f"<table><tr><td><a href=\"javascript:OpenChildFT2('{fid}','{day}')\">View</a></td><td>Jane Doe</td><td>12 Main St</td><td>{sale}</td><td>11/20/2026</td></tr></table>"
 
@@ -18,6 +32,9 @@ def detail(fid="FD123", **changes):
 
 
 class MemphisNoticeTests(unittest.TestCase):
+    def setUp(self):
+        hold_clock(self)
+
     def bot(self):
         b = MemphisDailyNewsBot()
         self.addCleanup(b.session.close)
@@ -120,6 +137,9 @@ class MemphisNoticeTests(unittest.TestCase):
 
 class IndexOnlyTests(unittest.TestCase):
     """Since 2026-11-24 the detail page is disallowed and is never requested."""
+
+    def setUp(self):
+        hold_clock(self)
 
     def bot(self):
         b = MemphisDailyNewsBot()
