@@ -15,6 +15,10 @@ Rules (each becomes a heading in the report):
   runner_incomplete    summary missing or never finished (job timeout hit)
   critical_incomplete  a critical bot did not reach a terminal status
   overrun              runner used more than its budget
+  layout_changed       a source's file or page changed shape (first time, not twice)
+  volume_drop          last two reads far below this source's normal, weekday allowed for
+  saved_copy           a source is running on its last good copy
+  watcher              the site's own check on this pipeline has stopped
   timed_out            bot hit its per-bot cap in the last 24h
   failed_twice         a bot's last two runs both failed or crashed
   stuck_running        a `running` row older than 3h that nobody closed
@@ -36,7 +40,10 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
+import statistics
 import sys
+import uuid
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -80,6 +87,12 @@ ACKNOWLEDGED: Dict[str, str] = {
 
 FAIL_STATUSES = {"failed", "crashed", "timed_out"}
 ZERO_STREAK_RUNS = 6  # about three days at two runs a day
+LAYOUT_CHANGED = re.compile(r"layout_?changed|schema_changed|columns changed", re.I)
+VOLUME_FLOOR = 20     # a source this small swings too much to judge
+VOLUME_DROP = 0.4
+ALERT_ROW = "pipeline_alert"     # what this report said and whether it was delivered
+WATCH_ROW = "pipeline_watch"     # written daily by the site (/api/cron/pipeline-watch)
+WATCH_LIMIT = timedelta(hours=50)
 
 
 def _parse_ts(v: Any) -> Optional[datetime]:
@@ -105,7 +118,8 @@ def load_rows(days: int = LOOKBACK_DAYS) -> List[Dict[str, Any]]:
     for _ in range(100):
         res = (
             client.table("bot_run_health")
-            .select("bot_source,status,staged_count,started_at,finished_at,error_message", count="exact")
+            .select("bot_source,status,fetched_count,staged_count,started_at,finished_at,error_message,"
+                    "saved_copy:notes->>saved_copy", count="exact")
             .gte("started_at", since)
             .lt("started_at", until.isoformat())
             .order("started_at", desc=True)
@@ -130,6 +144,26 @@ def load_summary(path: Path = SUMMARY_PATH) -> Optional[Dict[str, Any]]:
         return json.loads(path.read_text(encoding="utf-8"))
     except Exception:
         return None
+
+
+def volume_drop(runs: List[Dict[str, Any]]) -> Optional[str]:
+    """The last two completed reads against the 20 before them. Court and
+    bankruptcy feeds are nearly empty every weekend, so a read is only low
+    when it is also low for its own weekday."""
+    done = [(t, r.get("fetched_count") or 0) for r in runs
+            if r.get("status") not in FAIL_STATUSES | {"running"} and (t := _parse_ts(r.get("started_at")))]
+    latest, before = done[:2], [n for _, n in done[2:22]]
+    if len(latest) < 2 or len(before) < 10:
+        return None
+    normal = statistics.median(before)
+    if normal < VOLUME_FLOOR or any(n >= VOLUME_DROP * normal for _, n in latest):
+        return None
+    for at, n in latest:
+        same_day = [m for t, m in done[2:]
+                    if min((at - t) % timedelta(days=7), (t - at) % timedelta(days=7)) <= timedelta(hours=14)]
+        if len(same_day) >= 2 and n >= VOLUME_DROP * statistics.median(same_day):
+            return None
+    return f"read {latest[0][1]} then {latest[1][1]} before it; normally about {normal:.0f}"
 
 
 def build_alerts(
@@ -181,6 +215,11 @@ def build_alerts(
     day_ago = now - timedelta(hours=24)
     for bot, runs in sorted(by_bot.items()):
         latest = runs[0]
+        if bot == ALERT_ROW:
+            continue
+        if bot == WATCH_ROW and now - (_parse_ts(latest.get("started_at")) or now) > WATCH_LIMIT:
+            out["watcher"].append("the site's daily check on this pipeline has not run in over two days")
+            continue
         if bot in ack:
             out["known"].append(f"{bot}: {latest.get('status')} ({ack[bot]})")
             continue
@@ -193,7 +232,10 @@ def build_alerts(
             out["timed_out"].append(bot)
 
         last_two = [r for r in runs if r.get("status") != "running"][:2]
-        if len(last_two) == 2 and all(r.get("status") in FAIL_STATUSES for r in last_two):
+        layout = bool(last_two and LAYOUT_CHANGED.search(last_two[0].get("error_message") or ""))
+        if layout:
+            out["layout_changed"].append(f"{bot}: {last_two[0]['error_message'].strip().splitlines()[0][:200]}")
+        elif len(last_two) == 2 and all(r.get("status") in FAIL_STATUSES for r in last_two):
             err = (last_two[0].get("error_message") or "").strip().splitlines()
             out["failed_twice"].append(f"{bot}: {err[0][:120] if err else last_two[0].get('status')}")
 
@@ -205,16 +247,23 @@ def build_alerts(
                 out["stuck_running"].append(f"{bot}: running since {st.strftime('%m-%d %H:%M')} UTC")
                 break
 
+        if last_two and last_two[0].get("saved_copy"):
+            out["saved_copy"].append(f"{bot}: {last_two[0]['saved_copy'][:200]}")
+
         if latest.get("status") == "frozen_source":
             out["frozen_source"].append(bot)
 
         # A source that stops returning anything usually changed its page
         # (Brock & Scott returned zero rows from 2026-08-31 to 11-05 as
         # zero_yield, which no rule caught).
+        # A yearly sale list is empty most of the year; this window cannot judge it.
+        seasonal = (exp.get(bot) or {}).get("max_silent_days", 0) > LOOKBACK_DAYS
         finished = [r for r in runs if r.get("status") != "running"][:ZERO_STREAK_RUNS]
-        if len(finished) == ZERO_STREAK_RUNS and all(
+        if not seasonal and len(finished) == ZERO_STREAK_RUNS and all(
                 r.get("status") == "zero_yield" and not (r.get("fetched_count") or 0) for r in finished):
             out["zero_streak"].append(f"{bot}: fetched nothing in its last {ZERO_STREAK_RUNS} runs (source changed or blocked?)")
+        elif drop := volume_drop(runs):
+            out["volume_drop"].append(f"{bot}: {drop}")
 
         cfg = exp.get(bot)
         if cfg:
@@ -227,9 +276,9 @@ def build_alerts(
             last_yield = next(
                 (_parse_ts(r.get("started_at")) for r in runs if (r.get("staged_count") or 0) > 0), None
             )
-            if last_yield is None:
+            if last_yield is None and not seasonal:
                 out["silent"].append(f"{bot}: nothing staged in {LOOKBACK_DAYS}d (limit {limit.days}d)")
-            elif now - last_yield > limit:
+            elif last_yield is not None and now - last_yield > limit:
                 out["silent"].append(f"{bot}: last staged {(now - last_yield).days}d ago (limit {limit.days}d)")
 
     # Expected producers with no rows at all in the window never ran.
@@ -241,7 +290,8 @@ def build_alerts(
 
 
 ALERT_HEADINGS = [
-    "runner_incomplete", "critical_incomplete", "overrun", "timed_out",
+    "runner_incomplete", "critical_incomplete", "watcher", "layout_changed", "volume_drop", "saved_copy",
+    "overrun", "timed_out",
     "failed_twice", "stuck_running", "frozen_source", "zero_streak", "silent",
     "scorecard",
 ]
@@ -313,10 +363,49 @@ def alert_count(alerts: Dict[str, List[str]]) -> int:
     return sum(len(alerts.get(h) or []) for h in ALERT_HEADINGS)
 
 
-def format_report(alerts: Dict[str, List[str]], summary: Optional[Dict[str, Any]], now: datetime) -> str:
+def _key(heading: str, line: str) -> str:
+    return f"{heading}: {line.split(':', 1)[0]}"      # counts and dates after the name change daily
+
+
+def new_alerts(alerts: Dict[str, List[str]], previous: Optional[Dict[str, List[str]]]) -> List[str]:
+    """Lines that were not in the last report. Several sources sit in the
+    report for weeks; a fresh failure must not be lost among them."""
+    seen = {_key(h, x) for h, items in (previous or {}).items() for x in items}
+    return [f"{h}: {x}" for h in ALERT_HEADINGS for x in alerts.get(h) or [] if _key(h, x) not in seen]
+
+
+def load_previous() -> Optional[Dict[str, List[str]]]:
+    client = _supabase()
+    rows = (client.table("bot_run_health").select("notes").eq("bot_source", ALERT_ROW).eq("status", "ok")
+            .order("started_at", desc=True).limit(1).execute().data or []) if client is not None else []
+    return ((rows[0].get("notes") or {}).get("alerts") if rows else None)
+
+
+def record(alerts: Dict[str, List[str]], delivered: bool, now: datetime) -> None:
+    """The site reads this row, so an undelivered alert still reaches a person."""
+    try:
+        client = _supabase()
+        if client is None:
+            return
+        n = alert_count(alerts)
+        client.table("bot_run_health").insert({
+            "bot_source": ALERT_ROW, "run_id": str(uuid.uuid4()), "started_at": now.isoformat(),
+            "finished_at": datetime.now(timezone.utc).isoformat(), "status": "ok" if delivered else "failed",
+            "fetched_count": n, "parsed_count": n, "staged_count": 0, "duplicate_count": 0,
+            "error_message": None if delivered else "the alert email was not delivered",
+            "notes": {"alerts": {h: alerts[h] for h in ALERT_HEADINGS if alerts.get(h)}},
+        }).execute()
+    except Exception as e:
+        print(f"[alert] could not record this report: {type(e).__name__}")
+
+
+def format_report(alerts: Dict[str, List[str]], summary: Optional[Dict[str, Any]], now: datetime,
+                  new: Optional[List[str]] = None) -> str:
     lines = [f"FALCO pipeline report {now.strftime('%Y-%m-%d %H:%M')} UTC", ""]
     n = alert_count(alerts)
     lines.append(f"{n} alert(s)" if n else "no alerts")
+    if n and new is not None:
+        lines += ["", f"== new since the last report ({len(new)})", *(f"  - {x}" for x in new or ["nothing new"])]
     for h in ALERT_HEADINGS:
         items = alerts.get(h) or []
         if items:
@@ -398,12 +487,19 @@ def main(argv: Optional[List[str]] = None) -> int:
         if summary is None:
             alerts["runner_incomplete"].append("and no summary file")
 
-    report = format_report(alerts, summary, now)
+    try:
+        new = new_alerts(alerts, load_previous())
+    except Exception:
+        new = new_alerts(alerts, None)
+    report = format_report(alerts, summary, now, new)
     print(report)
 
     n = alert_count(alerts)
-    if n and not args.dry_run:
-        if not send_email(f"FALCO pipeline: {n} alert(s) {now.strftime('%Y-%m-%d')}", report):
+    if not args.dry_run:
+        delivered = not n or send_email(
+            f"FALCO pipeline: {len(new)} new, {n - len(new)} ongoing {now.strftime('%Y-%m-%d')}", report)
+        record(alerts, delivered, now)
+        if not delivered:
             print("::error::Pipeline alert could not be delivered; check Resend credentials and delivery configuration.")
             return 1
     return 0

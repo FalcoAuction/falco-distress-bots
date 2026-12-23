@@ -47,7 +47,7 @@ from ._cre_review import (COMPANY_HOLD, HAMILTON_ASSESSOR_URL, HAMILTON_SALE_LIS
 from . import _signer_lookup as signer_lookup
 from ._entity_signer import clean_owner_name, entity_key
 from ._pilot_review import merge_review
-from ._hamilton_assessor_file import LayoutChanged, assessor_rows
+from ._hamilton_assessor_file import LayoutChanged, assessor_rows, load_export
 from .hamilton_assessor_bot import HamiltonAssessorBot, _norm_parcel
 
 TABLE = "homeowner_requests_staging"
@@ -244,21 +244,25 @@ class CreReviewBot(BotBase):
             return None
         roll_res = self.fetch(HAMILTON_TRUSTEE_URL)
         asr_res = self.fetch(HAMILTON_ASSESSOR_URL)
-        if not roll_res or roll_res.status_code != 200 or not asr_res or asr_res.status_code != 200:
+        if not roll_res or roll_res.status_code != 200:
             self.source_notes["hamilton"] = "trustee or assessor file unavailable"
+            return None
+        export = load_export(asr_res)
+        if export.content is None:
+            # An unreadable file is not evidence that a parcel left the roll.
+            self.source_notes["hamilton"] = f"assessor file unavailable: {export.problem}"
             return None
         bills = roll_index(_csv_rows(roll_res.content), parcels)
         assessor: Dict[str, Dict[str, Any]] = {}
         duplicates = set()
         try:
-            for r in assessor_rows(asr_res.content):
+            for r in assessor_rows(export.content):
                 key = _norm_parcel(r.get("MAP") or "", r.get("GROUP") or "", r.get("PARCEL") or "")
                 if key in parcels:
                     if key in assessor:
                         duplicates.add(key)
                     assessor[key] = HamiltonAssessorBot._extract_record(r)
         except (zipfile.BadZipFile, LayoutChanged) as exc:
-            # An unreadable file is not evidence that a parcel left the roll.
             self.source_notes["hamilton"] = f"assessor file unreadable: {exc}"
             return None
         sale_list, list_year, list_url = None, None, None
@@ -279,7 +283,7 @@ class CreReviewBot(BotBase):
                 self.source_notes["hamilton_sale_list"] = f"{year}: {type(exc).__name__}"
         if sale_list is None:
             self.source_notes.setdefault("hamilton_sale_list", "no published list read")
-        ev = {"roll_date": _file_date(roll_res.headers), "assessor_date": _file_date(asr_res.headers),
+        ev = {"roll_date": _file_date(roll_res.headers), "assessor_date": _file_date({"Last-Modified": export.stamp}),
               "bills": bills, "assessor": assessor, "duplicates": duplicates,
               "sale_list": sale_list, "sale_list_year": list_year, "sale_list_url": list_url}
         self.source_notes["hamilton"] = {"roll_date": ev["roll_date"], "assessor_date": ev["assessor_date"],
