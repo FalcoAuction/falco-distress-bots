@@ -61,7 +61,8 @@ def parse_rows(page_html: str) -> List[Dict[str, Any]]:
             raise ValueError("incomplete listing row")
         out.append({"date": datetime.strptime(when.group(1), "%m/%d/%Y").date().isoformat(), "file": cells[1] or None,
                     "street": cells[2], "city": cells[3], "zip": cells[4], "county": cells[5],
-                    "hours": cells[0][when.end():].strip(" ()") or None, "bid": cells[6] or None})
+                    "hours": cells[0][when.end():].strip(" ()") or None, "bid": cells[6] or None,
+                    "line": " | ".join(c for c in cells if c)})
     if len(rows) < 2:
         raise ValueError("empty listing table")
     return out

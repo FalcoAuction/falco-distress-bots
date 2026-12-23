@@ -329,6 +329,8 @@ class ProbatePropertyEnricherBot(BotBase):
                     "acres": hit.get("acres"),
                     "owner": hit.get("owner"),
                     "property_address": hit.get("property_address"),
+                    # The roll changes hands; an undated owner cannot be shown as today's.
+                    "read_on": started.date().isoformat(),
                 }
                 if hit.get("owner_match"):
                     existing_raw["owner_match"] = hit["owner_match"]
