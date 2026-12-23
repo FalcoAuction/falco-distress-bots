@@ -117,6 +117,13 @@ class RuleTests(unittest.TestCase):
         self.assertNotIn("zero_streak", alerts(runs("reparse", [23895] * 8, status="zero_yield")))
         self.assertIn("zero_streak", alerts(runs("reparse", [0] * 8, status="zero_yield")))
 
+    def test_a_yearly_source_is_not_called_silent_by_a_30_day_window(self):
+        rows = [{**r, "staged_count": 0} for r in runs("sale", [0] * 8, status="zero_yield")]
+        for limit, loud in ((400, False), (14, True)):
+            out = _alert.build_alerts(rows, SUMMARY, now=NOW, acknowledged={}, parked=frozenset(),
+                                      expected={"sale": {"max_silent_days": limit}})
+            self.assertEqual(("silent" in out, "zero_streak" in out), (loud, loud))
+
     def test_saved_copy_and_a_stopped_site_check_are_reported(self):
         self.assertEqual(alerts(runs("roll", [5], saved_copy="http_503; file dated 2026-12-19"))["saved_copy"],
                          ["roll: http_503; file dated 2026-12-19"])

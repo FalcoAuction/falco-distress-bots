@@ -256,8 +256,10 @@ def build_alerts(
         # A source that stops returning anything usually changed its page
         # (Brock & Scott returned zero rows from 2026-08-31 to 11-05 as
         # zero_yield, which no rule caught).
+        # A yearly sale list is empty most of the year; this window cannot judge it.
+        seasonal = (exp.get(bot) or {}).get("max_silent_days", 0) > LOOKBACK_DAYS
         finished = [r for r in runs if r.get("status") != "running"][:ZERO_STREAK_RUNS]
-        if len(finished) == ZERO_STREAK_RUNS and all(
+        if not seasonal and len(finished) == ZERO_STREAK_RUNS and all(
                 r.get("status") == "zero_yield" and not (r.get("fetched_count") or 0) for r in finished):
             out["zero_streak"].append(f"{bot}: fetched nothing in its last {ZERO_STREAK_RUNS} runs (source changed or blocked?)")
         elif drop := volume_drop(runs):
@@ -274,9 +276,9 @@ def build_alerts(
             last_yield = next(
                 (_parse_ts(r.get("started_at")) for r in runs if (r.get("staged_count") or 0) > 0), None
             )
-            if last_yield is None:
+            if last_yield is None and not seasonal:
                 out["silent"].append(f"{bot}: nothing staged in {LOOKBACK_DAYS}d (limit {limit.days}d)")
-            elif now - last_yield > limit:
+            elif last_yield is not None and now - last_yield > limit:
                 out["silent"].append(f"{bot}: last staged {(now - last_yield).days}d ago (limit {limit.days}d)")
 
     # Expected producers with no rows at all in the window never ran.
