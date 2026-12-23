@@ -103,6 +103,8 @@ jobs:
       # say. Without the key it prints to the job log and nothing else.
       RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
       FALCO_ALERT_TO: ${{ secrets.FALCO_ALERT_TO }}
+      # Last readable Hamilton parcel roll, used under its own date if a new one is broken.
+      FALCO_SOURCE_COPY_DIR: data/source_copies
 
     steps:
       - name: Checkout repo
@@ -199,6 +201,13 @@ jobs:
           key: candidate-cursors-${{ github.run_id }}
           restore-keys: candidate-cursors-
 
+      - name: Restore last good county file
+        uses: actions/cache/restore@v4
+        with:
+          path: data/source_copies
+          key: source-copies-${{ github.run_id }}
+          restore-keys: source-copies-
+
       - name: Run staging scrapers (-> homeowner_requests_staging)
         # Exits non-zero only when a critical bot (auto_promoter and the
         # chain feeding it) did not complete. Ordinary scraper failures
@@ -206,6 +215,14 @@ jobs:
         # step is deliberately NOT continue-on-error: a green check on a
         # run where the promoter never fired was the whole problem.
         run: python -m src.bots._run_new
+
+      - name: Save last good county file
+        # Keyed by content: an unchanged file is not stored again.
+        if: always() && hashFiles('data/source_copies/hamilton_assessor.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: data/source_copies
+          key: source-copies-${{ hashFiles('data/source_copies/hamilton_assessor.json') }}
 
       - name: Save bounded candidate cursors
         if: always()

@@ -52,7 +52,7 @@ from ._base import BotBase, _supabase
 from ._provenance import record_field
 from ._value_guard import require_value_evidence
 from . import _hamilton_herald_assessor as herald
-from ._hamilton_assessor_file import LayoutChanged, assessor_rows
+from ._hamilton_assessor_file import assessor_rows, load_export
 
 
 HAMILTON_ASSESSOR_ZIP = (
@@ -178,7 +178,7 @@ class HamiltonAssessorBot(BotBase):
             self._report_health(
                 status="failed", started_at=started, finished_at=datetime.now(timezone.utc),
                 fetched_count=0, parsed_count=0, staged_count=0, duplicate_count=0,
-                error_message="csv_download_or_parse_failed",
+                error_message=getattr(self, "source_problem", None) or "csv_download_or_parse_failed",
             )
             return {"name": self.name, "status": "csv_failed",
                     "enriched": 0, "skipped": 0, "staged": 0, "duplicates": 0, "fetched": 0}
@@ -323,6 +323,8 @@ class HamiltonAssessorBot(BotBase):
             parsed_count=enriched + skipped,
             staged_count=enriched, duplicate_count=skipped,
             error_message=error_message,
+            notes={"saved_copy": f"{self.source_problem}; file dated {observed_on}"}
+            if getattr(self, "used_copy", False) and not error_message else None,
         )
         self.logger.info(f"enriched={enriched} skipped={skipped} no_match={no_match}")
         return {
@@ -337,16 +339,19 @@ class HamiltonAssessorBot(BotBase):
 
     def _build_parcel_index(self) -> Dict[str, Dict[str, Any]]:
         res = self.fetch(HAMILTON_ASSESSOR_ZIP)
-        if res is None or res.status_code != 200:
-            self.logger.warning(f"Hamilton ZIP fetch failed: "
-                                  f"{res.status_code if res else 'no-response'}")
+        export = load_export(res)
+        self.source_problem, self.used_copy = export.problem, export.copied
+        if export.content is None:
+            self.logger.error(f"Hamilton assessor file unavailable: {export.problem}")
             return {}
-        self.county_file_stamp = res.headers.get("Last-Modified") or res.headers.get("ETag")
+        if export.copied:
+            self.logger.warning(f"Hamilton assessor file: {export.problem}; using the copy dated {export.stamp}")
+        self.county_file_stamp = export.stamp
         index: Dict[str, Dict[str, Any]] = {}
         self.duplicate_parcels = set()
         self.herald_details = {}
         try:
-            for row in assessor_rows(res.content):
+            for row in assessor_rows(export.content):
                 key = _norm_parcel(row.get("MAP", ""), row.get("GROUP", ""),
                                      row.get("PARCEL", ""))
                 if not key:
@@ -359,7 +364,7 @@ class HamiltonAssessorBot(BotBase):
                 owner = " & ".join(v.rstrip(" &") for v in owners if v)
                 if unit or owner != (index[key]["owner"] or ""):
                     self.herald_details[key] = dict(index[key], situs_unit=unit, owner=owner)
-        except (zipfile.BadZipFile, LayoutChanged) as e:
+        except zipfile.BadZipFile as e:
             self.logger.error(f"Hamilton assessor file unreadable: {e}")
             return {}
         return index
