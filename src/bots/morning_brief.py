@@ -36,6 +36,7 @@ import sys
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
+from ._public_job import public_job
 from . import _alert
 from ._base import BotBase, _supabase
 from ._pilot_review import dedupe_worklist
@@ -589,9 +590,12 @@ class MorningBriefBot(BotBase):
             error = f"{type(exc).__name__}: {str(exc)[:300]}"
             subject, text = fallback(f"the database could not be read ({error})", now)
 
-        print(subject)
-        print()
-        print(text)
+        if public_job():
+            print("[brief] built; the text is left out because this log is not private")
+        else:
+            print(subject)
+            print()
+            print(text)
         if meter is not None:
             print(f"[brief] {meter.queries} database reads, about {meter.bytes:,} bytes "
                   f"({', '.join(f'{k} {v:,}' for k, v in sorted(meter.by_table.items()))})", file=sys.stderr)

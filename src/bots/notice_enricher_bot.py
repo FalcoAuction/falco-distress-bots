@@ -503,7 +503,7 @@ def run() -> Dict[str, Any]:
         print(f"  {len(targets)} candidate leads with per-notice URLs lacking enrichment")
 
         for i, lead in enumerate(targets[:50]):  # cap per run
-            print(f"  [{i+1}] {lead.get('property_address', '')[:60]}", end=" -> ")
+            print(f"  [{i+1}] {lead.get('id')}", end=" -> ")
             ok, details = enrich_lead(client, session, lead)
             if not ok:
                 print(f"SKIP ({details.get('error', 'unknown')})")

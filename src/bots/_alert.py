@@ -337,6 +337,24 @@ def format_report(alerts: Dict[str, List[str]], summary: Optional[Dict[str, Any]
     return "\n".join(lines)
 
 
+def refusal_reason(res: Any) -> str:
+    """Why Resend refused, in fixed words: its own message can quote an
+    email address, and this line goes to a job log."""
+    try:
+        text = str((res.json() or {}).get("message") or "").lower()
+    except Exception:
+        text = ""
+    if "testing emails" in text:
+        return "this Resend account has no verified domain, so it can only email its own address"
+    if "not verified" in text:
+        return "the falco.llc domain is not verified in the Resend account this key belongs to"
+    if "restricted" in text or "not authorized" in text:
+        return "this key is limited to another domain or to other actions"
+    if "api key is invalid" in text or res.status_code == 401:
+        return "the key is not valid"
+    return "no known reason given"
+
+
 def send_email(subject: str, text: str) -> bool:
     key = (os.environ.get("RESEND_API_KEY") or "").strip()
     if not key:
@@ -351,7 +369,7 @@ def send_email(subject: str, text: str) -> bool:
             json={"from": ALERT_FROM, "to": [to], "subject": subject, "text": text},
             timeout=20,
         )
-        print(f"[alert] resend HTTP {res.status_code}")
+        print(f"[alert] resend HTTP {res.status_code}{'' if res.ok else ': ' + refusal_reason(res)}")
         return res.ok
     except Exception as e:
         print(f"[alert] resend failed: {type(e).__name__}")

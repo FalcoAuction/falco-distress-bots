@@ -491,7 +491,7 @@ def run() -> Dict[str, Any]:
         print(f"  {len(rows)} candidates")
 
         for i, lead in enumerate(rows[:100]):  # cap per run
-            print(f"  [{i+1}] {(lead.get('property_address') or '')[:55]:58s}", end=" ")
+            print(f"  [{i+1}] {lead.get('id')}", end=" ")
             try:
                 ok, result = enrich_lead(session, lead)
             except TpadUnavailable as exc:
