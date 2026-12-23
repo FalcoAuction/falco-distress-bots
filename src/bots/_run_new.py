@@ -93,6 +93,8 @@ from . import shelby_assessor_bot
 from . import memphis_county_value_bot
 from . import shelby_loan_value_bot
 from . import preforeclosure_review_bot
+from . import sale_date_watch_bot
+from . import foreclosure_results_bot
 from . import rutherford_assessor_bot
 from . import montgomery_assessor_bot
 from . import hamilton_assessor_bot
@@ -325,6 +327,8 @@ NEW_BOTS = [
     # Pre-foreclosure lane cards: after the trustee sources, calendars and
     # value bots have written today's sightings, dates and values.
     ("preforeclosure_review", preforeclosure_review_bot.run),
+    # Moved, cancelled and no longer listed sales, from the checks just made.
+    ("sale_date_watch", sale_date_watch_bot.run),
     ("stale_regrade", stale_regrade_bot.run),
     ("skip_trace_enricher", skip_trace_enricher_bot.run),
     ("phone_resolver", phone_resolver_bot.run),
@@ -371,6 +375,9 @@ NEW_BOTS = [
     ("free_lien_review", free_lien_review_bot.run),
     ("shelby_free_chain", shelby_free_chain_bot.run),
     ("free_county_completion", free_county_completion_bot.run),
+    # How past sales ended. Measurement only, so it gives way to all research
+    # above it. Mostly waits: the Shelby Register asks for 30 s a request.
+    ("foreclosure_results", foreclosure_results_bot.run),
     # PAID, parked with the rest. Statewide; reads only rows the previous
     # run's final check cleared (trace_now), so it goes first.
     ("tracerfy_skip_trace", tracerfy_skip_trace_bot.run),
@@ -415,6 +422,7 @@ QUICK_REVIEW_BOTS = {
     "cheatham_tax_sale",
     "land_review",
     "preforeclosure_review",
+    "sale_date_watch",
     "cre_review",
 }
 QUICK_REVIEW_CAP = 120
@@ -433,6 +441,7 @@ DEFAULT_BOT_TIMEOUT = 600
 BOT_TIMEOUTS = {
     "hmda_enricher": 900,          # median 5.4m, max 12.6m; 954 leads/14d
     "hamilton_tax_delinquent": 1200,  # weekly only; 2,000-lead CSV
+    "foreclosure_results": 510,    # stops itself at 7 min, plus one 30 s wait and a read
     "davidson_assessor": 480,      # 150 x 1.5s throttle + fetches
     "comptroller_parcels": 900,    # 54k-row scan + up to 1500 debtor searches (~0.1s)
 }

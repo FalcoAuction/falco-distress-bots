@@ -126,6 +126,18 @@ class HeraldTests(unittest.TestCase):
             self.assertTrue(table.upsert.call_args.kwargs["ignore_duplicates"])
             self.assertEqual(table.upsert.call_args.kwargs["on_conflict"], "id")
 
+    def test_a_held_reprint_that_cancels_the_sale_is_recorded_on_the_stored_notice(self):
+        for text, kinds in ((self.printed + " The sale has been cancelled.", ["cancelled"]), (self.printed + " Changed.", [])):
+            client = Mock()
+            table = client.table.return_value
+            table.select.return_value.eq.return_value.order.return_value.limit.return_value.execute.return_value.data = [
+                {"id": "existing", "distress_type": "PRE_FORECLOSURE", "body": "older text Fr123456", "pipeline_lead_key": "older"}]
+            with patch.object(herald, "_supabase", return_value=client), patch.object(herald, "record") as record:
+                self.assertEqual(self.bot._write_staging([self.notice("", text)]), (0, 1))
+            events = [e for call in record.call_args_list for e in call.args[1]]
+            self.assertEqual([(e["staging_id"], e["kind"]) for e in events], [("existing", k) for k in kinds])
+            table.upsert.assert_not_called()
+
     def test_existing_keys_and_reprints_cannot_refresh_or_reopen_rows(self):
         lead = self.notice("")
         for existing_key, body in ((lead.pipeline_lead_key, "legacy text"),
