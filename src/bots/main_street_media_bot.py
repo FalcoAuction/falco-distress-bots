@@ -33,6 +33,7 @@ from bs4 import BeautifulSoup
 from ._base import LeadPayload
 from ._probate_staging import ProbateNoticeBot, remember_notice
 from . import _court_notices as cn
+from . import _source_line as source_line
 from .court_notices_bot import build_lead
 
 HUB = "https://mainstreetmediatn.com/bargain-browser/public-notices/"
@@ -163,6 +164,16 @@ def trustee_sale(lines: List[str]) -> Optional[Dict[str, Any]]:
             "trustee": trustee}
 
 
+def sale_lines(lines: List[str], read_on: date) -> Dict[str, Any]:
+    """The printed words behind a trustee sale's date and address. The notice
+    itself is not stored, so without these nobody can check either one."""
+    text = re.sub(r"([a-z])- ([a-z])", r"\1\2", re.sub(r"\s+", " ", " ".join(lines)))
+    when = SALE_DATE_RE.search(text)
+    where = next((m for r in ADDRESS_RES for m in [r.search(text)] if m), None)
+    return source_line.lines(sale_date=source_line.line(text, read_on, when) if when else None,
+                             property_address=source_line.line(text, read_on, where) if where else None)
+
+
 def address_key(address: str) -> str:
     """'1017 Fillmore Ct, Clarksville, TN 37042' -> '1017 FILLMORE CT'."""
     return re.sub(r"[^A-Z0-9 ]", "", address.split(",")[0].upper()).strip()
@@ -271,7 +282,8 @@ class MainStreetMediaBot(ProbateNoticeBot):
                             + (f", trustee {sale['trustee']}" if sale["trustee"] else "") + ".",
                 raw_payload={"publication": "main_street_media", "publication_date": issued.isoformat(),
                              "kind": "trustee_sale", **sale, "notice_id": notice_id,
-                             "headline": " ".join(lines[:3])[:300]},
+                             "headline": " ".join(lines[:3])[:300],
+                             **sale_lines(lines, datetime.now(timezone.utc).date())},
                 source_url=url,
             )]
         out = []
