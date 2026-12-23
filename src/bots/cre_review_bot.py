@@ -47,6 +47,7 @@ from ._cre_review import (COMPANY_HOLD, HAMILTON_ASSESSOR_URL, HAMILTON_SALE_LIS
 from . import _signer_lookup as signer_lookup
 from ._entity_signer import clean_owner_name, entity_key
 from ._pilot_review import merge_review
+from ._hamilton_assessor_file import LayoutChanged, assessor_rows
 from .hamilton_assessor_bot import HamiltonAssessorBot, _norm_parcel
 
 TABLE = "homeowner_requests_staging"
@@ -249,12 +250,17 @@ class CreReviewBot(BotBase):
         bills = roll_index(_csv_rows(roll_res.content), parcels)
         assessor: Dict[str, Dict[str, Any]] = {}
         duplicates = set()
-        for r in _csv_rows(asr_res.content):
-            key = _norm_parcel(r.get("MAP") or "", r.get("GROUP") or "", r.get("PARCEL") or "")
-            if key in parcels:
-                if key in assessor:
-                    duplicates.add(key)
-                assessor[key] = HamiltonAssessorBot._extract_record(r)
+        try:
+            for r in assessor_rows(asr_res.content):
+                key = _norm_parcel(r.get("MAP") or "", r.get("GROUP") or "", r.get("PARCEL") or "")
+                if key in parcels:
+                    if key in assessor:
+                        duplicates.add(key)
+                    assessor[key] = HamiltonAssessorBot._extract_record(r)
+        except (zipfile.BadZipFile, LayoutChanged) as exc:
+            # An unreadable file is not evidence that a parcel left the roll.
+            self.source_notes["hamilton"] = f"assessor file unreadable: {exc}"
+            return None
         sale_list, list_year, list_url = None, None, None
         for year in (self.today.year, self.today.year - 1):
             url = HAMILTON_SALE_LIST_URL.format(year=year)

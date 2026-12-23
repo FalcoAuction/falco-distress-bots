@@ -120,8 +120,13 @@ class BoardRoutingTests(unittest.TestCase):
         live = MagicMock()
         staging = MagicMock()
         client.table.side_effect = {"homeowner_requests": live, "homeowner_requests_staging": staging}.__getitem__
-        live.select.return_value.range.return_value.execute.return_value.data = []
-        staging.select.return_value.in_.return_value.range.return_value.execute.return_value.data = [
+        for table in (live, staging):       # every filter returns the same query
+            query = table.select.return_value
+            query.not_ = query
+            for step in ("in_", "is_", "order", "limit", "gt"):
+                getattr(query, step).return_value = query
+        live.select.return_value.execute.return_value.data = []
+        staging.select.return_value.execute.return_value.data = [
             {"bot_source": "johnson_city_bdsr", "staging_status": status}
             for status in ("pending", "verified")]
         with patch("src.bots.auto_promoter_bot._supabase", return_value=client), \

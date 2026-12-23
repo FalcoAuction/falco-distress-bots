@@ -78,6 +78,28 @@ def amortize(
     return max(0.0, remaining)
 
 
+# Fields that restate the clock or follow from the balance.
+_MOVING = {"computed_at", "years_elapsed", "current_balance", "equity_estimate", "first_loan_balance"}
+UNCHANGED_SHARE = 0.005
+
+
+def _same_estimate(previous: Any, new: Dict[str, Any]) -> bool:
+    """The stored estimate came from the same loan and still holds to within
+    half a percent, so writing it again would add nothing."""
+    if not isinstance(previous, dict):
+        return False
+    if any(previous.get(k) != new.get(k) for k in (set(previous) | set(new)) - _MOVING):
+        return False
+    old, now = _to_float(previous.get("current_balance")), new["current_balance"]
+    if old is None:
+        return False
+    margin = UNCHANGED_SHARE * max(abs(now), 1.0)
+    old_equity, equity = previous.get("equity_estimate"), new["equity_estimate"]
+    if (old_equity is None) != (equity is None):
+        return False
+    return abs(old - now) <= margin and (equity is None or abs(old_equity - equity) <= margin)
+
+
 def _to_float(s: Any) -> Optional[float]:
     if s is None:
         return None
@@ -317,6 +339,8 @@ class MortgageAmortizerBot(BotBase):
         attempted = 0
         amortized = 0
         skipped_no_origination = 0
+        unchanged = 0
+        read_error: Optional[str] = None
         promoted = 0
         sample = os.environ.get("FALCO_AMORTIZER_SAMPLE") == "1"
 
@@ -335,7 +359,9 @@ class MortgageAmortizerBot(BotBase):
                     )
                     if table == STAGING:
                         r = r.neq("staging_status", "rejected")
-                    r = r.range(page * 1000, (page + 1) * 1000 - 1).execute()
+                    # Ordered: this loop updates the table it is paging, and an
+                    # unordered page can repeat or skip the rows just written.
+                    r = r.order("id").range(page * 1000, (page + 1) * 1000 - 1).execute()
                     rows = getattr(r, "data", None) or []
                     if not rows:
                         break
@@ -439,6 +465,7 @@ class MortgageAmortizerBot(BotBase):
                             continue
 
                         # Write back
+                        previous = pm.get("mortgage_balance_amortized")
                         pm["mortgage_balance_amortized"] = amort_record
                         update: Dict[str, Any] = {"phone_metadata": pm}
                         # Promote amortized current_balance to mortgage_balance
@@ -446,6 +473,15 @@ class MortgageAmortizerBot(BotBase):
                         if amort_record["confidence"] >= 0.65 and origination["source"] in PROMOTE_SOURCES:
                             update["mortgage_balance"] = int(round(current_balance))
                             promoted += 1
+                        # The balance moves about once a year. Rewriting the row and
+                        # adding a history line on every run stored the same figure
+                        # hundreds of times per lead.
+                        in_step = ("mortgage_balance" not in update or (
+                            isinstance(previous, dict) and previous.get("current_balance") is not None
+                            and _to_float(lead.get("mortgage_balance")) == round(previous["current_balance"])))
+                        if in_step and _same_estimate(previous, amort_record):
+                            unchanged += 1
+                            continue
                         try:
                             client.table(table).update(update).eq("id", lead["id"]).execute()
                         except Exception as e:
@@ -474,24 +510,26 @@ class MortgageAmortizerBot(BotBase):
                         break
                     page += 1
                 except Exception as e:
-                    self.logger.warning(f"page query error {table}: {e}")
+                    self.logger.error(f"page query error {table}: {e}")
+                    read_error = f"{table}_read_incomplete: {type(e).__name__}"
                     break
 
         self.logger.info(
             f"attempted={attempted} amortized={amortized} "
-            f"promoted={promoted} skipped={skipped_no_origination}"
+            f"promoted={promoted} unchanged={unchanged} skipped={skipped_no_origination}"
         )
         finished = datetime.now(timezone.utc)
         self._report_health(
-            status="ok", started_at=started, finished_at=finished,
+            status="failed" if read_error else "ok", started_at=started, finished_at=finished,
             fetched_count=attempted, parsed_count=amortized,
-            staged_count=promoted, duplicate_count=0,
+            staged_count=promoted, duplicate_count=unchanged,
+            error_message=read_error,
         )
         return {
-            "name": self.name, "status": "ok",
+            "name": self.name, "status": "failed" if read_error else "ok", "error": read_error,
             "attempted": attempted, "amortized": amortized,
             "promoted": promoted, "skipped": skipped_no_origination,
-            "fetched": attempted, "staged": promoted, "duplicates": 0,
+            "fetched": attempted, "staged": promoted, "duplicates": unchanged,
         }
 
     def _fail(self, started, msg: str) -> Dict[str, Any]:

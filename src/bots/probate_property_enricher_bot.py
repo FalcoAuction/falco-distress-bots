@@ -49,6 +49,7 @@ from .tpad_enricher_bot import (
     _build_session as _tpad_session,
     search_by_owner as _tpad_search_by_owner,
     fetch_detail as _tpad_fetch_detail,
+    TpadUnavailable,
 )
 from .davidson_assessor_bot import (
     PADCTN_HOME, PADCTN_QUICKSEARCH, PADCTN_SEARCH,
@@ -187,6 +188,7 @@ class ProbatePropertyEnricherBot(BotBase):
         ambiguous = 0    # multi-match — skipped to avoid wrong-house pinning
         not_found = 0
         skipped = 0
+        unavailable = 0   # the source refused or was down; says nothing about the owner
         unsupported = 0   # county has no owner-name lookup wired (Knox, Shelby, ...)
         error_message: Optional[str] = None
 
@@ -246,7 +248,15 @@ class ProbatePropertyEnricherBot(BotBase):
                     }
                 elif county_key and county_key not in TPAD_EXTERNAL_COUNTIES:
                     tq = _decedent_to_tpad_query(decedent)
-                    hit = self._tpad_lookup(county_key, tq) if tq else None
+                    try:
+                        hit = self._tpad_lookup(county_key, tq) if tq else None
+                    except TpadUnavailable as e:
+                        # A refusal says nothing about the owner. Say so on the
+                        # row; it is tried again after retry_after_days.
+                        self.logger.warning(f"  tpad unavailable {county_key}: {e}")
+                        unavailable += 1
+                        self._park(client, row, "source_unavailable", detail={"query": tq})
+                        continue
                     if hit is None:
                         not_found += 1
                         self._park(client, row, "not_found")
@@ -364,13 +374,14 @@ class ProbatePropertyEnricherBot(BotBase):
         )
         self.logger.info(
             f"enriched={enriched} ambiguous={ambiguous} "
-            f"not_found={not_found} skipped={skipped} unsupported={unsupported}"
+            f"not_found={not_found} skipped={skipped} unsupported={unsupported} "
+            f"source_unavailable={unavailable}"
         )
         return {
             "name": self.name, "status": status,
             "enriched": enriched, "ambiguous": ambiguous,
             "not_found": not_found, "skipped": skipped,
-            "unsupported": unsupported,
+            "unsupported": unsupported, "source_unavailable": unavailable,
             "error": error_message,
             "staged": enriched, "duplicates": skipped,
             "fetched": enriched + not_found + ambiguous + skipped + unsupported,
@@ -413,6 +424,8 @@ class ProbatePropertyEnricherBot(BotBase):
             self._tpad_sess = _tpad_session()
         try:
             results = _tpad_search_by_owner(self._tpad_sess, jur, query)
+        except TpadUnavailable:
+            raise
         except Exception as e:
             self.logger.warning(f"  tpad search failed {county_key}: {e}")
             return None

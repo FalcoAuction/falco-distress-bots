@@ -40,8 +40,6 @@ Distress type: N/A (enricher).
 
 from __future__ import annotations
 
-import csv
-import io
 import sys
 import traceback as tb
 import zipfile
@@ -54,6 +52,7 @@ from ._base import BotBase, _supabase
 from ._provenance import record_field
 from ._value_guard import require_value_evidence
 from . import _hamilton_herald_assessor as herald
+from ._hamilton_assessor_file import LayoutChanged, assessor_rows
 
 
 HAMILTON_ASSESSOR_ZIP = (
@@ -343,22 +342,11 @@ class HamiltonAssessorBot(BotBase):
                                   f"{res.status_code if res else 'no-response'}")
             return {}
         self.county_file_stamp = res.headers.get("Last-Modified") or res.headers.get("ETag")
-        try:
-            zf = zipfile.ZipFile(io.BytesIO(res.content))
-        except zipfile.BadZipFile as e:
-            self.logger.error(f"corrupt ZIP: {e}")
-            return {}
-        names = [n for n in zf.namelist() if n.lower().endswith(".csv")]
-        if not names:
-            self.logger.error("no CSV in Hamilton assessor ZIP")
-            return {}
         index: Dict[str, Dict[str, Any]] = {}
         self.duplicate_parcels = set()
         self.herald_details = {}
-        with zf.open(names[0]) as fh:
-            text = io.TextIOWrapper(fh, encoding="latin-1", newline="")
-            reader = csv.DictReader(text)
-            for row in reader:
+        try:
+            for row in assessor_rows(res.content):
                 key = _norm_parcel(row.get("MAP", ""), row.get("GROUP", ""),
                                      row.get("PARCEL", ""))
                 if not key:
@@ -371,6 +359,9 @@ class HamiltonAssessorBot(BotBase):
                 owner = " & ".join(v.rstrip(" &") for v in owners if v)
                 if unit or owner != (index[key]["owner"] or ""):
                     self.herald_details[key] = dict(index[key], situs_unit=unit, owner=owner)
+        except (zipfile.BadZipFile, LayoutChanged) as e:
+            self.logger.error(f"Hamilton assessor file unreadable: {e}")
+            return {}
         return index
 
     @staticmethod

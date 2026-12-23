@@ -317,7 +317,8 @@ class NoRequestLeavesForAStoppedSource(unittest.TestCase):
         bot = court_notices_bot.CourtNoticesBot()
         self.addCleanup(bot.session.close)
         with mock.patch.object(bot, "fetch", return_value=None) as fetch:
-            self.assertEqual(bot.scrape(), [])
+            with self.assertRaisesRegex(RuntimeError, "no court notice edition"):
+                bot.scrape()
         for call in fetch.call_args_list:
             self.assertTrue(call.args[0].startswith("https://www.memphisdailynews.com/notices/"), call.args[0])
 
