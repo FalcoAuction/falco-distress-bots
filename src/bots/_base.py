@@ -443,6 +443,7 @@ class BotBase:
 
         staged = 0
         dupes = 0
+        fresh: List[LeadPayload] = []      # rows this run inserted, for the source stopwatch
         now_iso = datetime.now(timezone.utc).isoformat()
 
         def _touch_last_seen(table: str, row: dict, lead: LeadPayload, *, unique=True) -> None:
@@ -593,6 +594,7 @@ class BotBase:
                     try:
                         inserted = client.table("homeowner_requests_staging").insert(new_rows).execute().data or []
                         staged += len(inserted)
+                        fresh += [by_key[r.get("pipeline_lead_key")] for r in inserted if r.get("pipeline_lead_key") in by_key]
                         dupes += len(new_rows) - len(inserted)
                     except Exception as e:
                         # One bad row fails the whole batch insert. Fall
@@ -602,6 +604,7 @@ class BotBase:
                             try:
                                 inserted = client.table("homeowner_requests_staging").insert(row).execute().data or []
                                 staged += len(inserted)
+                                fresh += [by_key[row["pipeline_lead_key"]]] if inserted else []
                                 dupes += 1 - len(inserted)
                             except Exception as e2:
                                 self.logger.warning(f"staging insert failed for {row.get('pipeline_lead_key')}: {e2}")
@@ -617,7 +620,21 @@ class BotBase:
                     self.logger.warning(f"live touch lookup failed for chunk: {e}")
 
         self.logger.info(f"staged {staged} new leads, {dupes} dupes skipped")
+        self._note_timing(fresh)
         return (staged, dupes)
+
+    def _note_timing(self, fresh: List[LeadPayload]) -> None:
+        """Days from each new row's public event to now, kept as counts for
+        this run's health row (see _source_timing). Measured here because the
+        bot already holds the rows; asking the database later would mean
+        reading raw_payload back out of staging. Never blocks a run."""
+        try:
+            from . import _source_timing
+            self._timing = _source_timing.merge(
+                getattr(self, "_timing", None) or {},
+                _source_timing.measure(fresh, datetime.now(timezone.utc)))
+        except Exception as exc:
+            self.logger.warning("source timing skipped (%s)", type(exc).__name__)
 
     @staticmethod
     def fingerprint(leads: List[LeadPayload]) -> Optional[str]:
@@ -688,6 +705,10 @@ class BotBase:
             row["finished_at"] = finished_at.isoformat()
         if error_message is not None:
             row["error_message"] = error_message[:5000]
+        timing = getattr(self, "_timing", None)
+        if timing and finished_at is not None:
+            # Added here, not in run(), so bots with their own run() carry it too.
+            notes = {**(notes or {}), "timing": timing}
         if notes is not None:
             row["notes"] = notes
         try:

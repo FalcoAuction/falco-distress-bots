@@ -114,6 +114,7 @@ from . import continuance_reaper_bot
 from . import trustee_status_reaper_bot
 from . import stale_regrade_bot
 from . import bot_health_monitor
+from . import source_timing_bot
 from . import skip_trace_enricher_bot
 from . import phone_resolver_bot
 from . import davidson_tax_stack_bot
@@ -163,6 +164,8 @@ NEW_BOTS = [
     # everything is lost by running it last: on a run that hits the job
     # timeout, last is exactly the slot that never executes.
     ("bot_health_monitor", bot_health_monitor.run),
+    # Days from public event to staging, per source, from earlier runs' notes.
+    ("source_timing", source_timing_bot.run),
     # The daily workflow prepares the Comptroller roll before this runner
     # starts, so land acquisition reads it directly. It runs here, ahead of
     # the long scrapers, because on a run that hits the time budget the old

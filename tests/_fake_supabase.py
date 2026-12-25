@@ -2,7 +2,7 @@
 
 Implements the PostgREST pieces the bots use: select lists with aliases and
 JSON paths ("alias:raw_payload->key->>field"), eq / neq / in_ / is_ / not_.is_
-/ gt / gte / lte, select(count="exact"), order by one column, range and limit, update with filters, and
+/ gt / gte / lt / lte, select(count="exact"), order by one column, range and limit, update with filters, and
 rpc("apply_staging_enrichment"). Every executed read is recorded in
 `client.reads` as {"table", "select", "filters", "rows", "ids"} so a test can
 assert what a bot asked for.
@@ -104,6 +104,9 @@ class Query:
 
     def gt(self, column, value):
         return self._add(("gt", column, value), lambda r: _path(r, column) is not None and _path(r, column) > value)
+
+    def lt(self, column, value):
+        return self._add(("lt", column, value), lambda r: _path(r, column) is not None and _path(r, column) < value)
 
     def gte(self, column, value):
         return self._add(("gte", column, value), lambda r: _path(r, column) is not None and _path(r, column) >= value)
