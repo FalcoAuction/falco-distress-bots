@@ -1,0 +1,38 @@
+{
+  "name": "code_repair_leads",
+  "title": "City code cases that cite a roof, brought to a repair contractor who pays on a won job",
+  "judged": {
+    "outcome": "went ahead 2026-12-18, before the seven-test gate of 12-23 existed",
+    "reason": "One contractor agreed to work the leads. The scoring model of 12-18 found about 10 worthwhile leads a month and about $14,000 a year of contractor profit ($2,000 to $38,000).",
+    "note": "Run with --offline tests/fixtures/lanes/code_repair_leads.csv for the invented fixture. Without it the live city layer is asked for counts and a capped sample. On 2026-12-25 that host answered HTTP 403 for robots.txt, which the shared reader treats as a refusal, so the live read stops there with no verdict."
+  },
+  "feed": {
+    "kind": "arcgis",
+    "url": "https://services2.arcgis.com/HdTo6HJqh92wn4D8/arcgis/rest/services/Property_Standards_Violations_2/FeatureServer/0",
+    "date_field": "Date_Received",
+    "place_fields": ["Property_Address"],
+    "contact_fields": ["Property_Owner"],
+    "sample_cap": 300
+  },
+  "real_job": {
+    "filters": [
+      {"field": "Violations_Noted", "op": "contains", "value": "ROOF"}
+    ],
+    "max_age_days": 90
+  },
+  "market": {
+    "payer": "a roofing and exterior repair contractor",
+    "payers_reachable": {"value": 1, "basis": "measured", "source": "One contractor is working the leads."},
+    "finder_pay_allowed": {"value": "yes", "source": "No ban found on a contractor paying a finder in the state contractor statute or board rules, read 2026-12-23."},
+    "payer_signed": false,
+    "already_sold": {"value": "not_checked", "source": ""},
+    "force": {"value": "yes", "source": "an open city code case; the 12-18 model found 57% are confirmed fixed within 120 days when checked at day 30"}
+  },
+  "assumptions": {
+    "job_size_usd": {"low": 12000, "base": 12000, "high": 12000, "basis": "assumed", "source": "Illustrative roof job."},
+    "payer_margin": {"low": 0.25, "base": 0.25, "high": 0.25, "basis": "assumed", "source": "Illustrative."},
+    "reach_rate": {"low": 0.15, "base": 0.3, "high": 0.4, "basis": "assumed", "source": "Guess. With close_rate, fitted so contractor profit matches the 12-18 model's range at 10 leads a month; the split between the two is not from the model."},
+    "close_rate": {"low": 0.04, "base": 0.13, "high": 0.265, "basis": "assumed", "source": "Guess. See reach_rate."},
+    "share": {"low": 0.1, "base": 0.1, "high": 0.1, "basis": "assumed", "source": "Placeholder, not an agreement. Replace with the share the payer puts in writing."}
+  }
+}

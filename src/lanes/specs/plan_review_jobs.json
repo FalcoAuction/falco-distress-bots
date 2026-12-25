@@ -1,0 +1,46 @@
+{
+  "name": "plan_review_jobs",
+  "title": "Commercial jobs still in city plan review, brought to a trade that pays on a won job",
+  "judged": {
+    "outcome": "dropped 2026-12-23",
+    "reason": "A paid service already sells these filings, and none of the 48 jobs looked up could be shown to be still open.",
+    "note": "The feed here is the invented offline fixture, shaped to the counts the hand test found: about 21 filings of $250,000 or more a month, about 1 in 6 a second filing for the same place."
+  },
+  "feed": {
+    "kind": "file",
+    "url": "../../../tests/fixtures/lanes/plan_review_jobs.json",
+    "date_field": "Date_Entered",
+    "place_fields": ["Address"],
+    "contact_fields": ["Applicant"],
+    "sample_cap": 300
+  },
+  "real_job": {
+    "filters": [
+      {"field": "Permit_Type_Descr", "op": "contains", "value": "COMMERCIAL"},
+      {"field": "Const_Cost", "op": "gte", "value": 250000}
+    ],
+    "max_age_days": 180
+  },
+  "hand_checks": {
+    "open_share": {
+      "open": 0,
+      "checked": 48,
+      "source": "Hand test of 2026-12-23: 48 jobs researched, 7 name a contractor, 4 likely do, 37 unknown, 0 shown open."
+    }
+  },
+  "market": {
+    "payer": "a trade or supplier on the job, such as a commercial kitchen dealer",
+    "payers_reachable": {"value": null, "basis": "assumed", "source": "No payer was asked."},
+    "finder_pay_allowed": {"value": "yes", "source": "No ban found on a contractor paying a finder in the state contractor statute or board rules, read 2026-12-23."},
+    "payer_signed": false,
+    "already_sold": {"value": "yes", "source": "a paid permit data service sells the same filings from plan review on"},
+    "force": {"value": "not_checked", "source": ""}
+  },
+  "assumptions": {
+    "job_size_usd": {"low": 20000, "base": 60000, "high": 150000, "basis": "assumed", "source": "Illustrative size of one trade package. The hand test recorded only its yearly result, not this input."},
+    "payer_margin": {"low": 0.1, "base": 0.15, "high": 0.2, "basis": "assumed", "source": "Illustrative."},
+    "share": {"low": 0.1, "base": 0.1, "high": 0.1, "basis": "assumed", "source": "Placeholder, not an agreement. Replace with the share a payer puts in writing."},
+    "reach_rate": {"low": 0.2, "base": 0.4, "high": 0.6, "basis": "assumed", "source": "Guess."},
+    "close_rate": {"low": 0.05, "base": 0.1, "high": 0.2, "basis": "assumed", "source": "Guess."}
+  }
+}
