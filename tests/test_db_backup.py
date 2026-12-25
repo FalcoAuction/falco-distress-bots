@@ -151,7 +151,7 @@ class FakeProject:
 
     def _storage(self, method, path, body):
         if path == f"/storage/v1/bucket/{core.BUCKET}":
-            return Response(200, {"id": core.BUCKET, **self.bucket}) if self.bucket else Response(400, {"statusCode": "404", "error": "Bucket not found"})
+            return Response(200, {"id": core.BUCKET, **self.bucket}) if self.bucket else Response(400, getattr(self, "missing_bucket", None) or {"statusCode": "404", "error": "Bucket not found"})
         if path == "/storage/v1/bucket":
             self.bucket = {"public": bool(json.loads(body)["public"]) or self.created_public}
             return Response(200, {"name": core.BUCKET})
@@ -566,6 +566,21 @@ class Storage(Harness):
         self.project.bucket = {"owner": "x"}
         self.assertEqual(self.run_backup()["status"], "failed")
         self.assertEqual(self.project.objects, {})
+
+    def test_a_missing_bucket_is_created_private_however_storage_words_it(self):
+        self.project.add("solid", people(2), primary_key=["id"])
+        self.project.bucket, self.project.missing_bucket = None, {"statusCode": "400", "error": "NoSuchBucket", "code": "NoSuchBucket", "message": "Bucket not found"}
+        result = self.run_backup()
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(self.project.bucket, {"public": False})
+
+    def test_rate_limit_counters_are_left_out_on_purpose_and_the_run_stays_whole(self):
+        self.project.add("solid", people(2), primary_key=["id"])
+        self.project.add("request_rate_buckets", people(3), primary_key=["id"])
+        result = self.run_backup()
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["notes"]["left_out"], ["request_rate_buckets"])
+        self.assertFalse(any("request_rate_buckets" in name for name in self.project.objects))
 
     def test_only_the_newest_four_stored_runs_are_kept(self):
         self.project.add("solid", people(2), primary_key=["id"])
