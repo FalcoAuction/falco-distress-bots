@@ -296,6 +296,7 @@ ALERT_HEADINGS = [
     "scorecard",
 ]
 INFO_HEADINGS = ["skipped_budget", "parked", "known", "lead_quality"]
+REPAIR_HEADINGS = ("layout_changed", "volume_drop")
 
 # ── lead quality scorecard (public.lead_quality_daily, refreshed 03:30 UTC
 #    by pg_cron; see falco-site 20261106_lead_quality_scorecard.sql) ──
@@ -411,7 +412,11 @@ def format_report(alerts: Dict[str, List[str]], summary: Optional[Dict[str, Any]
         if items:
             lines.append("")
             lines.append(f"== {h} ({len(items)})")
-            lines.extend(f"  - {x}" for x in items)
+            for x in items:
+                lines.append(f"  - {x}")
+                # The next step for a broken source, said where the operator reads about it (see repair.py).
+                if h in REPAIR_HEADINGS and re.fullmatch(r"[a-z0-9_]+", bot := x.split(":", 1)[0]):
+                    lines.append(f"    to build a repair case on your own machine: python -m src.bots.repair {bot}")
     for h in INFO_HEADINGS:
         items = alerts.get(h) or []
         if items:
