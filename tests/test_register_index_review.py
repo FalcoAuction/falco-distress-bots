@@ -20,8 +20,8 @@ os.environ.setdefault("SUPABASE_SERVICE_ROLE_KEY", "test")
 from src.bots import _register_index_review as review  # noqa: E402
 from src.bots._comptroller import SCHEMA, ParcelIndex, name_tokens, street_key_from_comptroller  # noqa: E402
 from src.bots._preforeclosure_review import LINK_KEY  # noqa: E402
-from src.bots._register_index_review import (ROLL_KEY, Roll, appointment_card, link_notice, lis_pendens_card,  # noqa: E402
-                                             notice_identity, roll_match, street_evidence)
+from src.bots._register_index_review import (NOTICE_SOURCES, ROLL_KEY, Roll, appointment_card, link_notice,  # noqa: E402
+                                             lis_pendens_card, notice_identity, roll_match, same_street, street_evidence)
 from src.bots.preforeclosure_review_bot import PreforeclosureReviewBot  # noqa: E402
 
 TODAY = date(2026, 11, 23)
@@ -183,6 +183,49 @@ class LinkTests(unittest.TestCase):
         self.assertEqual(link_notice(appointment(), [notice(**listed)])["status"], "none")                 # another firm
         self.assertEqual(link_notice(appointment(trustees=["MACKIE WOLF ZIENTZ & MANN PC"]),
                                      [notice(**listed, property_address="1 Other St, Cookeville, TN")])["status"], "none")
+
+    def test_street_reads_past_a_city_with_no_comma_and_a_split_name(self):
+        for situs, listed in (("410 VALLEY ST, COOKEVILLE, TN", "410 Valley St Cookeville, TN 38501"),
+                              ("88 SAMPLE RD SE, COOKEVILLE, TN 38501", "88 Sample Rd Se Cookeville, TN 38501"),
+                              ("77 GREENWOOD DR NW, COOKEVILLE, TN 38501", "77 Green Wood Drive NW, Cookeville, TN 38501"),
+                              ("61 QUIET HOLLOW CIR SE, COOKEVILLE, TN", "61 Quiet Hollow Circle, SE Cookeville, TN 38501"),
+                              ("12 OAK LN, SPRING HILL, TN 37174", "12 Oak Ln Spring Hill, TN 37174"),
+                              ("35 MADEUP DR NE, TN", "35 Madeup Dr NE Cookeville, TN 38501")):
+            self.assertTrue(same_street(situs, listed), listed)
+            self.assertTrue(same_street(listed, situs), listed)
+
+    def test_a_different_street_never_matches(self):
+        for situs, listed in (("88 SAMPLE RD, COOKEVILLE, TN", "88 Sample Rd SE Cookeville, TN 38501"),        # direction left over
+                              ("88 SAMPLE RD NE, COOKEVILLE, TN", "88 Sample Rd SE Cookeville, TN 38501"),
+                              ("100 VALLEY, COOKEVILLE, TN", "100 Valley View Dr Cookeville, TN 38501"),       # street type left over
+                              ("410 VALLEY ST, COOKEVILLE, TN", "412 Valley St Cookeville, TN 38501"),
+                              ("410 VALLEY ST, COOKEVILLE, TN", "410 Valley Ave Cookeville, TN 38501"),
+                              ("410 VALLEY ST, COOKEVILLE, TN", None), (None, None), ("VALLEY ST, TN", "VALLEY ST, TN")):
+            self.assertFalse(same_street(situs, listed), (situs, listed))
+
+    def test_trustee_list_with_the_city_glued_on_links_and_does_not_conflict(self):
+        listed = dict(bot_source="brock_scott_trustee", borrowers=[], full_name=None, excerpt=None, publication_date=None,
+                      property_address="4747 Ellen Cir Cookeville, TN 38501")
+        link = link_notice(appointment(trustees=["BROCK & SCOTT PLLC"]), [notice(**listed)])
+        self.assertEqual((link["status"], link["sale_date"]), ("linked", "2026-12-15"))
+        self.assertEqual(link_notice(appointment(), [notice(**listed)])["status"], "none")                 # another firm
+        both = link_notice(appointment(trustees=["BROCK & SCOTT PLLC"]), [notice(**{**listed, "id": "n2"}), notice()])
+        self.assertEqual(both["status"], "linked")                                                          # one house, two spellings
+
+    def test_same_file_number_and_firm_link_without_a_parcel(self):
+        listed = dict(bot_source="brock_scott_trustee", borrowers=[], full_name=None, excerpt=None, publication_date=None,
+                      case_number="26-12345-FC01")
+        appt = dict(roll={"status": "ambiguous", "parcel_count": 2}, trustees=["BROCK & SCOTT PLLC"])
+        link = link_notice(appointment(**appt, file_no="26-12345"), [notice(**listed)])
+        self.assertEqual(link["status"], "linked")
+        self.assertIn("same file number, 26-12345", link["basis"])
+        self.assertEqual(link_notice(appointment(**appt, file_no="26-12346"), [notice(**listed)])["status"], "none")
+        self.assertEqual(link_notice(appointment(**appt), [notice(**listed)])["status"], "none")
+        self.assertEqual(link_notice(appointment(**{**appt, "trustees": ["OTHER FIRM LLC"]}, file_no="26-12345"),
+                                     [notice(**listed)])["status"], "none")
+
+    def test_every_trustee_firm_list_is_read_for_notices(self):
+        self.assertLessEqual({"brock_scott_trustee", "mackie_wolf_trustee", "rubin_lublin_trustee"}, set(NOTICE_SOURCES))
 
     def test_confirmed_parcel_on_another_street_is_a_conflict(self):
         link = link_notice(appointment(), [notice(property_address="99 Elsewhere Rd, Cookeville, TN 38501")])

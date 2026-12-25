@@ -27,7 +27,9 @@ The bar, which this module never lowers:
   - Anything less is "owner match by name only, N parcels" and holds.
   - A sale notice links on the borrower's name plus a second fact (the same
     substitute trustee, or the street of the borrower's roll parcel). A
-    shared name alone is a candidate, shown but not linked.
+    shared name alone is a candidate, shown but not linked. A notice that
+    prints no name links on that trustee plus the street, or on that trustee
+    plus the trustee's own file number.
   - No advertised sale date: "Early filing" research hold, never first trace.
   - The lender and the trustee are never the owner or the decider.
   - A lis pendens whose listing does not say who sued whom is a research
@@ -49,7 +51,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from ._bk_match import _names, _owner_key, _rows_for_last, match_debtors, person
-from ._comptroller import ParcelIndex, county_key, street_key_from_lead
+from ._comptroller import _DIR, _NUM_RE, _SUFFIX, _UNIT_RE, ParcelIndex, _street_tokens, county_key, street_key_from_lead
 from ._pilot_review import build_review, source
 from ._preforeclosure_review import (APPOINTMENT_QUIET_DAYS, FIRMS, LANE, LINK_KEY, REVIEWER, SALE_UNKNOWNS,
                                      VALUE_BASIS, _day, _money, lead_time, split_names)
@@ -61,13 +63,14 @@ ROW_COLUMNS = ("id,bot_source,county,distress_type,pipeline_lead_key,property_ad
                "staged_at,raw_payload")
 # Sources that stage foreclosure sale notices outside Shelby County.
 NOTICE_SOURCES = ("tn_public_notice", "nashville_ledger", "main_street_media", "mackie_wolf_trustee",
-                  "brock_scott_trustee")
+                  "brock_scott_trustee", "rubin_lublin_trustee")
 NOTICE_COLUMNS = (
     "id,bot_source,county,property_address,full_name,trustee_sale_date,source_url,staged_at,staging_status,"
     "borrowers:raw_payload->borrowers,publication_date:raw_payload->>publication_date,"
     "report_date:raw_payload->>report_date,trustee:raw_payload->>trustee,"
     "attorney:raw_payload->structured->>attorney,sub_trustee:raw_payload->structured->>substitute_trustee,"
-    "excerpt:raw_payload->>excerpt,notice_ref:raw_payload->structured->>tdn_no,file_no:raw_payload->>file_no"
+    "excerpt:raw_payload->>excerpt,notice_ref:raw_payload->structured->>tdn_no,file_no:raw_payload->>file_no,"
+    "case_number:phone_metadata->notice_tracking->>case_number"
 )
 # A notice first advertised this long before the recording can still be the same loan.
 NOTICE_LOOKBEHIND_DAYS = 60
@@ -270,6 +273,55 @@ def same_firm(trustees: Iterable[Any], notice: Dict[str, Any]) -> bool:
     return False
 
 
+def same_file(file_no: Any, notice: Dict[str, Any]) -> bool:
+    """The trustee's own file number, printed on the appointment and on the
+    trustee's sale list. Lists add a sale suffix: 26-12345 and 26-12345-FC01."""
+    def bare(value: Any) -> str:
+        return re.sub(r"-FC\d+$", "", re.sub(r"\s", "", str(value or "").upper()))
+    mine = bare(file_no)
+    return len(re.sub(r"\D", "", mine)) >= 6 and mine == bare(notice.get("file_no"))
+
+
+_STREET_WORDS = set(_SUFFIX.values()) | set(_DIR.values())
+
+
+def _address_parts(address: Any) -> Optional[Tuple[str, List[str], List[str], List[str]]]:
+    """(house number, street words, city words after the first comma, street
+    and city words together), without the state and ZIP."""
+    text = re.sub(r"[\s,]+(?:TN|TENNESSEE)?[\s,]*(?:\d{5}(?:-\d{4})?)?\s*$", "", str(address or "").upper().strip())
+    pieces = [_UNIT_RE.sub("", piece).strip() for piece in text.split(",")]
+    first = pieces[0].split()
+    number = _NUM_RE.match(first[0]) if len(first) >= 2 else None
+    if not number:
+        return None
+    street, city = _street_tokens(" ".join(first[1:])), _street_tokens(" ".join(pieces[1:]))
+    return number.group(1), street, city, street + city
+
+
+def same_street(a: Any, b: Any) -> bool:
+    """Two addresses name the same house. Reads past a city printed with no
+    comma ('410 Valley St Cookeville, TN') and a street name spaced two ways
+    ('Green Wood', 'Greenwood'). Words left over after the street must be the
+    city: a leftover direction or street type means another street."""
+    if not a or not b:
+        return False
+    key = street_key_from_lead(a)
+    if key and key == street_key_from_lead(b):
+        return True
+    one, two = _address_parts(a), _address_parts(b)
+    if not one or not two or one[0] != two[0]:
+        return False
+    for known, other in ((one, two), (two, one)):
+        name = "".join(known[1])
+        for n in range(1, len(other[3]) + 1):
+            if "".join(other[3][:n]) != name:
+                continue
+            rest = other[3][n:]
+            if not rest or rest == known[2] or not _STREET_WORDS & set(rest):
+                return True
+    return False
+
+
 def _first_advertised(row: Dict[str, Any]) -> Tuple[Optional[str], str]:
     for key, basis in (("publication_date", "publication date on the notice"),
                        ("report_date", "date of the trustee's sale report")):
@@ -297,7 +349,8 @@ def notice_identity(row: Dict[str, Any]) -> Dict[str, Any]:
             "notice_id": row.get("notice_ref") or row.get("file_no") or row.get("id"),
             "names": [str(n) for n in names], "address": row.get("property_address"),
             "sale_date": _day(row.get("trustee_sale_date")), "first_advertised": first, "first_advertised_basis": basis,
-            "firms": firms, "text": row.get("excerpt"), "url": row.get("source_url")}
+            "firms": firms, "text": row.get("excerpt"), "url": row.get("source_url"),
+            "file_no": row.get("file_no") or row.get("case_number")}
 
 
 def _names_borrower(people: List[Tuple[str, Tuple[str, str, Optional[str]]]], names: Iterable[str]) -> bool:
@@ -317,13 +370,14 @@ def _same_county(a: Any, b: Any) -> bool:
 def link_notice(appt: Dict[str, Any], notices: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
     """Find the sale notice for one Register index appointment.
 
-    appt: county, borrowers, trustees, recorded, roll (roll_match result).
+    appt: county, borrowers, trustees, recorded, roll (roll_match result),
+    file_no (the trustee's file number, when the recorded document prints it).
     Returns {"status": "none" | "candidate" | "conflict" | "linked", ...}.
     """
     people = borrower_people(appt.get("borrowers"))
     recorded = _day(appt.get("recorded"))
     roll = appt.get("roll") or {}
-    situs_key = street_key_from_lead(roll.get("situs")) if roll.get("parcel_count") == 1 and roll.get("situs") else None
+    situs = roll.get("situs") if roll.get("parcel_count") == 1 and street_key_from_lead(roll.get("situs")) else None
     earliest = (date.fromisoformat(recorded) - timedelta(days=NOTICE_LOOKBEHIND_DAYS)).isoformat() if recorded else ""
     hits, candidates, problems = [], [], []
     for n in notices:
@@ -335,8 +389,8 @@ def link_notice(appt: Dict[str, Any], notices: Iterable[Dict[str, Any]]) -> Dict
         name_ok = bool(people) and _names_borrower(people, n.get("names"))
         if named and not name_ok:
             continue                                   # the notice names someone else
-        street = street_key_from_lead(n.get("address")) if n.get("address") else None
-        street_ok = bool(situs_key) and street == situs_key
+        street = street_key_from_lead(n.get("address"))
+        street_ok = same_street(situs, n.get("address"))
         firm_ok = same_firm(appt.get("trustees"), n)
         if name_ok and street_ok:
             basis = "The notice names the borrower and the street of the borrower's parcel on the county roll"
@@ -345,13 +399,16 @@ def link_notice(appt: Dict[str, Any], notices: Iterable[Dict[str, Any]]) -> Dict
         elif not named and street_ok and firm_ok:
             basis = ("The trustee this appointment appointed advertises the street of the borrower's parcel on the "
                      "county roll. The notice does not print the borrower's name")
+        elif not named and firm_ok and same_file(appt.get("file_no"), n):
+            basis = (f"The trustee this appointment appointed lists the sale under the same file number, {appt['file_no']}. "
+                     "The notice does not print the borrower's name")
         elif name_ok:
             candidates.append({"staging_id": n.get("staging_id"), "notice_id": n.get("notice_id"), "source": n.get("source"),
                                "sale_date": n.get("sale_date"), "address": n.get("address")})
             continue
         else:
             continue
-        if roll.get("status") == CONFIRMED and situs_key and street and street != situs_key:
+        if roll.get("status") == CONFIRMED and situs and street and not street_ok:
             problems.append(f"notice {n.get('notice_id')} names {n['address']}; the borrower's parcel on the county "
                             f"roll is {roll.get('situs')}")
         hits.append((n, basis))
@@ -360,8 +417,8 @@ def link_notice(appt: Dict[str, Any], notices: Iterable[Dict[str, Any]]) -> Dict
             return {"status": "candidate", "candidates": sorted(candidates, key=lambda c: str(c["staging_id"])),
                     "reason": "Same borrower name on a staged sale notice, with no second fact tying it to this appointment"}
         return {"status": "none"}
-    streets = {street_key_from_lead(n["address"]) for n, _ in hits if n.get("address")}
-    if len(streets) > 1:
+    streets = [n["address"] for n, _ in hits if n.get("address")]
+    if any(not same_street(streets[0], other) for other in streets[1:]):
         problems.append("the notices tied to this appointment name more than one street")
     ids = sorted({str(n.get("notice_id")) for n, _ in hits if n.get("notice_id")})
     if problems:
@@ -735,7 +792,8 @@ def _review(bot, client, today: date, only: Optional[set], sales: Dict[str, Dict
             counts["register_appointments"] += 1
             found = roll_match(roll, county, raw.get("borrowers"))
             link = link_notice({"county": county, "borrowers": raw.get("borrowers"), "recorded": raw.get("recorded"),
-                                "trustees": raw.get("substitute_trustees"), "roll": found}, notices)
+                                "trustees": raw.get("substitute_trustees"), "roll": found,
+                                "file_no": raw.get("trustee_file_no")}, notices)
             if link["status"] == "linked" and link.get("notice_address"):
                 found = street_evidence(roll, county, raw.get("borrowers"), link["notice_address"], found)
             if found != raw.get(ROLL_KEY):
