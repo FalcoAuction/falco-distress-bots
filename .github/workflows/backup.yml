@@ -1,0 +1,98 @@
+name: Falco Weekly Database Backup
+
+# The Supabase project is on the Free plan, which keeps no backups. Once a
+# week this exports every table through the REST API, restores the export
+# into the scratch Postgres below to prove it loads, and only then stores it
+# in the private db-backups storage bucket (src/bots/db_backup.py).
+#
+# This repository is public. Nothing from the export is uploaded as an
+# artifact, cached or printed: the job log holds table names and counts.
+#
+# Safe while the pieces are missing: without the site's backup_manifest()
+# migration the run records "skipped" and ends green.
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Sunday 08:00 UTC = 2am Central. Clear of the daily pipeline (12:00 and
+    # 21:00 UTC), the database's own 03:30 UTC job and the 10:00 heavy bots.
+    - cron: "0 8 * * 0"
+
+permissions:
+  contents: read
+
+# Two backups must never run at once: they would share the bucket's space
+# check and each other's old-run cleanup.
+concurrency:
+  group: falco-db-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    # Production credentials must not run code from an unmerged branch.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # The export stops itself at 40 minutes (FALCO_BACKUP_BUDGET_MIN) and
+    # stores what it has as a partial run; the drill and upload follow.
+    timeout-minutes: 75
+
+    services:
+      # Empty scratch database for the restore drill. It lives and dies with
+      # the job; the password guards nothing.
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: scratch
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+
+    env:
+      FALCO_PAID_DATA_ENABLED: "0"
+      FALCO_OUTREACH_ENABLED: "0"
+      # The drill only ever connects to this machine (see local_target).
+      PGHOST: localhost
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSWORD: scratch
+      PGDATABASE: postgres
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Prove the restore drill on invented rows
+        id: selftest
+        # No credentials in this step. If the drill itself is broken the
+        # backup below still runs (its own drill decides whether anything is
+        # stored), and the last step turns the job red.
+        continue-on-error: true
+        env:
+          BACKUP_DRILL_LIVE: "1"
+        run: python -m unittest tests.test_db_backup_live_pg -v
+
+      - name: Back up the database (export, restore drill, store)
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: python -m src.bots.db_backup
+
+      - name: Fail if the drill's own test failed
+        if: steps.selftest.outcome == 'failure'
+        run: |
+          echo "::error::The restore drill failed its test on invented rows; see that step."
+          exit 1
