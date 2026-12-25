@@ -120,6 +120,11 @@ def backup(env: Dict[str, str], *, http: Any = None, runner: Any = None, sleep: 
     return {"status": status, "reason": reason, "notes": notes, "recorded": _record(rest, status, started, notes, reason, log)}
 
 
+# Rate-limit counters: minutes old, of no use after a restore, and closed to
+# the service key on purpose. Leaving them out keeps a whole run whole.
+NOT_BACKED_UP = frozenset({"request_rate_buckets"})
+
+
 def _run(rest: core.Rest, source: Dict[str, Any], folder: Path, stamp: str, started: datetime, notes: Dict[str, Any], env: Dict[str, str],
          runner: Any, sleep: Callable[[float], None], log: Callable[[str], None], clock: Callable[[], float], began: float,
          options: Dict[str, Any]) -> tuple:
@@ -129,7 +134,11 @@ def _run(rest: core.Rest, source: Dict[str, Any], folder: Path, stamp: str, star
         budget = DEFAULT_BUDGET_MIN * 60
     exporter = core.Exporter(rest, folder, sleep=sleep, log=log, **options)
     entries: List[Dict[str, Any]] = []
-    for index, table in enumerate(sorted(source["tables"], key=lambda t: str(t.get("name"))), start=1):
+    wanted = [t for t in source["tables"] if str(t.get("name")) not in NOT_BACKED_UP]
+    for name in sorted(NOT_BACKED_UP & {str(t.get("name")) for t in source["tables"]}):
+        log(f"[backup] {name}: left out on purpose (short-lived counters)")
+    notes["left_out"] = sorted(NOT_BACKED_UP & {str(t.get("name")) for t in source["tables"]})
+    for index, table in enumerate(sorted(wanted, key=lambda t: str(t.get("name"))), start=1):
         if clock() - began > budget:
             entries.append({**{k: table.get(k) for k in ("name", "columns", "primary_key", "unique_keys", "estimated_rows", "total_bytes")},
                             "skipped": "the time budget ran out before this table", "rows": 0, "bytes": 0, "parts": [], "key": [], "key_checksum": None})

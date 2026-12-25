@@ -457,8 +457,10 @@ def ensure_private_bucket(rest: Rest) -> None:
         return rest.call("GET", f"/storage/v1/bucket/{BUCKET}")
 
     res = read()
-    # Storage answers a missing bucket with 404, or with 400 and "404" in the body.
-    if res.status_code == 404 or (res.status_code == 400 and error_code(res).endswith(" 404")):
+    # Storage answers a missing bucket with 404, or with 400 and "404" or
+    # "NoSuchBucket" in the body (the first real run, 2026-12-25).
+    code = error_code(res)
+    if res.status_code == 404 or (res.status_code == 400 and (code.endswith(" 404") or "NoSuchBucket" in code or "not found" in code.lower())):
         made = rest.call("POST", "/storage/v1/bucket", body={"id": BUCKET, "name": BUCKET, "public": False})
         if made.status_code not in (200, 201):
             raise BackupError(f"the {BUCKET} bucket could not be created: {error_code(made)}")
