@@ -1,0 +1,2690 @@
+[
+{
+"Date_Entered": 1766577600000,
+"Address": "1001 Placeholder Rd",
+"Applicant": "Example Applicant 001 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1766664000000,
+"Address": "1002 Example Pike",
+"Applicant": "Example Applicant 002 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1765022400000,
+"Address": "1003 Example Pike",
+"Applicant": "Example Applicant 003 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1766145600000,
+"Address": "1004 Example Pike",
+"Applicant": "Example Applicant 004 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1764590400000,
+"Address": "1005 Invented Ln",
+"Applicant": "Example Applicant 005 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1766750400000,
+"Address": "1006 Placeholder Rd",
+"Applicant": "Example Applicant 006 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1765195200000,
+"Address": "1007 Fixture Way",
+"Applicant": "Example Applicant 007 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 3000000
+},
+{
+"Date_Entered": 1765108800000,
+"Address": "1008 Invented Ln",
+"Applicant": "Example Applicant 008 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 3000000
+},
+{
+"Date_Entered": 1765281600000,
+"Address": "1009 Sample Ave",
+"Applicant": "Example Applicant 009 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1765540800000,
+"Address": "1010 Invented Ln",
+"Applicant": "Example Applicant 010 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1765800000000,
+"Address": "1011 Sample Ave",
+"Applicant": "Example Applicant 011 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1765022400000,
+"Address": "1012 Madeup Blvd",
+"Applicant": "Example Applicant 012 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1766145600000,
+"Address": "1013 Sample Ave",
+"Applicant": "Example Applicant 013 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1766923200000,
+"Address": "1014 Invented Ln",
+"Applicant": "Example Applicant 014 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1765972800000,
+"Address": "1015 Madeup Blvd",
+"Applicant": "Example Applicant 015 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1766923200000,
+"Address": "1016 Sample Ave",
+"Applicant": "Example Applicant 016 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1764763200000,
+"Address": "1017 Placeholder Rd",
+"Applicant": "Example Applicant 017 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1765454400000,
+"Address": "1018 Invented Ln",
+"Applicant": "Example Applicant 018 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 3000000
+},
+{
+"Date_Entered": 1765195200000,
+"Address": "1010 Invented Ln",
+"Applicant": "Example Applicant 019 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 3000000
+},
+{
+"Date_Entered": 1765454400000,
+"Address": "1004 Example Pike",
+"Applicant": "Example Applicant 020 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1765540800000,
+"Address": "1005 Invented Ln",
+"Applicant": "Example Applicant 021 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1766750400000,
+"Address": "1010 Invented Ln",
+"Applicant": "Example Applicant 022 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1765022400000,
+"Address": "1023 Sample Ave",
+"Applicant": "Example Applicant 023",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1766836800000,
+"Address": "1024 Invented Ln",
+"Applicant": "Example Applicant 024",
+"Const_Cost": 900000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+},
+{
+"Date_Entered": 1765368000000,
+"Address": "1025 Madeup Blvd",
+"Applicant": "Example Applicant 025",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1765281600000,
+"Address": "1026 Placeholder Rd",
+"Applicant": "Example Applicant 026",
+"Const_Cost": 900000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+},
+{
+"Date_Entered": 1766059200000,
+"Address": "1027 Invented Ln",
+"Applicant": "Example Applicant 027",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1766059200000,
+"Address": "1028 Invented Ln",
+"Applicant": "Example Applicant 028",
+"Const_Cost": 45000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+},
+{
+"Date_Entered": 1765108800000,
+"Address": "1029 Placeholder Rd",
+"Applicant": "Example Applicant 029",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1766577600000,
+"Address": "1030 Sample Ave",
+"Applicant": "Example Applicant 030",
+"Const_Cost": 900000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+},
+{
+"Date_Entered": 1769169600000,
+"Address": "1031 Sample Ave",
+"Applicant": "Example Applicant 031 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 3000000
+},
+{
+"Date_Entered": 1769169600000,
+"Address": "1032 Madeup Blvd",
+"Applicant": "Example Applicant 032 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1767960000000,
+"Address": "1033 Placeholder Rd",
+"Applicant": "Example Applicant 033 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1767700800000,
+"Address": "1034 Invented Ln",
+"Applicant": "Example Applicant 034 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 3000000
+},
+{
+"Date_Entered": 1768305600000,
+"Address": "1035 Invented Ln",
+"Applicant": "Example Applicant 035 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1768910400000,
+"Address": "1036 Example Pike",
+"Applicant": "Example Applicant 036 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1767528000000,
+"Address": "1037 Invented Ln",
+"Applicant": "Example Applicant 037 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1767614400000,
+"Address": "1038 Sample Ave",
+"Applicant": "Example Applicant 038 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1767528000000,
+"Address": "1039 Invented Ln",
+"Applicant": "Example Applicant 039 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1769428800000,
+"Address": "1040 Example Pike",
+"Applicant": "Example Applicant 040 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 3000000
+},
+{
+"Date_Entered": 1768737600000,
+"Address": "1041 Fixture Way",
+"Applicant": "Example Applicant 041 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1769342400000,
+"Address": "1042 Invented Ln",
+"Applicant": "Example Applicant 042 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1768824000000,
+"Address": "1043 Fixture Way",
+"Applicant": "Example Applicant 043 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1768132800000,
+"Address": "1044 Invented Ln",
+"Applicant": "Example Applicant 044 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1769428800000,
+"Address": "1045 Example Pike",
+"Applicant": "Example Applicant 045 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1768910400000,
+"Address": "1046 Placeholder Rd",
+"Applicant": "Example Applicant 046 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1769428800000,
+"Address": "1047 Madeup Blvd",
+"Applicant": "Example Applicant 047 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 3000000
+},
+{
+"Date_Entered": 1767873600000,
+"Address": "1031 Sample Ave",
+"Applicant": "Example Applicant 048 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 3000000
+},
+{
+"Date_Entered": 1768305600000,
+"Address": "1045 Example Pike",
+"Applicant": "Example Applicant 049 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1768219200000,
+"Address": "1047 Madeup Blvd",
+"Applicant": "Example Applicant 050 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1768305600000,
+"Address": "1038 Sample Ave",
+"Applicant": "Example Applicant 051 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1767787200000,
+"Address": "1052 Madeup Blvd",
+"Applicant": "Example Applicant 052",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1768996800000,
+"Address": "1053 Placeholder Rd",
+"Applicant": "Example Applicant 053",
+"Const_Cost": 900000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+},
+{
+"Date_Entered": 1768219200000,
+"Address": "1054 Invented Ln",
+"Applicant": "Example Applicant 054",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1767700800000,
+"Address": "1055 Placeholder Rd",
+"Applicant": "Example Applicant 055",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+},
+{
+"Date_Entered": 1768219200000,
+"Address": "1056 Example Pike",
+"Applicant": "Example Applicant 056",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1767441600000,
+"Address": "1057 Fixture Way",
+"Applicant": "Example Applicant 057",
+"Const_Cost": 900000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+},
+{
+"Date_Entered": 1769256000000,
+"Address": "1058 Invented Ln",
+"Applicant": "Example Applicant 058",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1768305600000,
+"Address": "1059 Example Pike",
+"Applicant": "Example Applicant 059",
+"Const_Cost": 900000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+},
+{
+"Date_Entered": 1771156800000,
+"Address": "1060 Invented Ln",
+"Applicant": "Example Applicant 060 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1770984000000,
+"Address": "1061 Madeup Blvd",
+"Applicant": "Example Applicant 061 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1770552000000,
+"Address": "1062 Sample Ave",
+"Applicant": "Example Applicant 062 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1770120000000,
+"Address": "1063 Madeup Blvd",
+"Applicant": "Example Applicant 063 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1771416000000,
+"Address": "1064 Madeup Blvd",
+"Applicant": "Example Applicant 064 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1770552000000,
+"Address": "1065 Placeholder Rd",
+"Applicant": "Example Applicant 065 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 3000000
+},
+{
+"Date_Entered": 1771243200000,
+"Address": "1066 Example Pike",
+"Applicant": "Example Applicant 066 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1772107200000,
+"Address": "1067 Example Pike",
+"Applicant": "Example Applicant 067 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 3000000
+},
+{
+"Date_Entered": 1771761600000,
+"Address": "1068 Madeup Blvd",
+"Applicant": "Example Applicant 068 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 3000000
+},
+{
+"Date_Entered": 1770206400000,
+"Address": "1069 Fixture Way",
+"Applicant": "Example Applicant 069 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1771675200000,
+"Address": "1070 Placeholder Rd",
+"Applicant": "Example Applicant 070 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1772193600000,
+"Address": "1071 Fixture Way",
+"Applicant": "Example Applicant 071 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1772107200000,
+"Address": "1072 Invented Ln",
+"Applicant": "Example Applicant 072 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1771416000000,
+"Address": "1073 Sample Ave",
+"Applicant": "Example Applicant 073 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1772280000000,
+"Address": "1074 Fixture Way",
+"Applicant": "Example Applicant 074 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1771070400000,
+"Address": "1075 Placeholder Rd",
+"Applicant": "Example Applicant 075 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1770206400000,
+"Address": "1076 Invented Ln",
+"Applicant": "Example Applicant 076 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1770465600000,
+"Address": "1077 Invented Ln",
+"Applicant": "Example Applicant 077 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1771934400000,
+"Address": "1071 Fixture Way",
+"Applicant": "Example Applicant 078 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1771243200000,
+"Address": "1072 Invented Ln",
+"Applicant": "Example Applicant 079 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1770465600000,
+"Address": "1069 Fixture Way",
+"Applicant": "Example Applicant 080 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 3000000
+},
+{
+"Date_Entered": 1771070400000,
+"Address": "1061 Madeup Blvd",
+"Applicant": "Example Applicant 081 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1770984000000,
+"Address": "1082 Fixture Way",
+"Applicant": "Example Applicant 082",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1771675200000,
+"Address": "1083 Madeup Blvd",
+"Applicant": "Example Applicant 083",
+"Const_Cost": 900000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+},
+{
+"Date_Entered": 1770379200000,
+"Address": "1084 Madeup Blvd",
+"Applicant": "Example Applicant 084",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1771588800000,
+"Address": "1085 Placeholder Rd",
+"Applicant": "Example Applicant 085",
+"Const_Cost": 45000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+},
+{
+"Date_Entered": 1770292800000,
+"Address": "1086 Example Pike",
+"Applicant": "Example Applicant 086",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1772107200000,
+"Address": "1087 Placeholder Rd",
+"Applicant": "Example Applicant 087",
+"Const_Cost": 900000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+},
+{
+"Date_Entered": 1771588800000,
+"Address": "1088 Placeholder Rd",
+"Applicant": "Example Applicant 088",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1771675200000,
+"Address": "1089 Madeup Blvd",
+"Applicant": "Example Applicant 089",
+"Const_Cost": 45000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+},
+{
+"Date_Entered": 1774094400000,
+"Address": "1090 Madeup Blvd",
+"Applicant": "Example Applicant 090 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1774180800000,
+"Address": "1091 Example Pike",
+"Applicant": "Example Applicant 091 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1773748800000,
+"Address": "1092 Sample Ave",
+"Applicant": "Example Applicant 092 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1772539200000,
+"Address": "1093 Example Pike",
+"Applicant": "Example Applicant 093 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1773403200000,
+"Address": "1094 Example Pike",
+"Applicant": "Example Applicant 094 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1773230400000,
+"Address": "1095 Madeup Blvd",
+"Applicant": "Example Applicant 095 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1773489600000,
+"Address": "1096 Madeup Blvd",
+"Applicant": "Example Applicant 096 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 3000000
+},
+{
+"Date_Entered": 1772539200000,
+"Address": "1097 Invented Ln",
+"Applicant": "Example Applicant 097 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1773748800000,
+"Address": "1098 Invented Ln",
+"Applicant": "Example Applicant 098 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1773057600000,
+"Address": "1099 Example Pike",
+"Applicant": "Example Applicant 099 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 3000000
+},
+{
+"Date_Entered": 1774353600000,
+"Address": "1100 Madeup Blvd",
+"Applicant": "Example Applicant 100 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1773576000000,
+"Address": "1101 Madeup Blvd",
+"Applicant": "Example Applicant 101 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1774094400000,
+"Address": "1102 Invented Ln",
+"Applicant": "Example Applicant 102 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1773576000000,
+"Address": "1103 Placeholder Rd",
+"Applicant": "Example Applicant 103 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1772971200000,
+"Address": "1104 Placeholder Rd",
+"Applicant": "Example Applicant 104 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 3000000
+},
+{
+"Date_Entered": 1774094400000,
+"Address": "1105 Fixture Way",
+"Applicant": "Example Applicant 105 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1774699200000,
+"Address": "1106 Invented Ln",
+"Applicant": "Example Applicant 106 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1773403200000,
+"Address": "1104 Placeholder Rd",
+"Applicant": "Example Applicant 107 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1773057600000,
+"Address": "1100 Madeup Blvd",
+"Applicant": "Example Applicant 108 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1773316800000,
+"Address": "1103 Placeholder Rd",
+"Applicant": "Example Applicant 109 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 3000000
+},
+{
+"Date_Entered": 1774267200000,
+"Address": "1091 Example Pike",
+"Applicant": "Example Applicant 110 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1773748800000,
+"Address": "1111 Example Pike",
+"Applicant": "Example Applicant 111",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1773576000000,
+"Address": "1112 Fixture Way",
+"Applicant": "Example Applicant 112",
+"Const_Cost": 900000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+},
+{
+"Date_Entered": 1772366400000,
+"Address": "1113 Fixture Way",
+"Applicant": "Example Applicant 113",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1773230400000,
+"Address": "1114 Sample Ave",
+"Applicant": "Example Applicant 114",
+"Const_Cost": 900000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+},
+{
+"Date_Entered": 1774612800000,
+"Address": "1115 Placeholder Rd",
+"Applicant": "Example Applicant 115",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1773230400000,
+"Address": "1116 Sample Ave",
+"Applicant": "Example Applicant 116",
+"Const_Cost": 900000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+},
+{
+"Date_Entered": 1774353600000,
+"Address": "1117 Invented Ln",
+"Applicant": "Example Applicant 117",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1773316800000,
+"Address": "1118 Fixture Way",
+"Applicant": "Example Applicant 118",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+},
+{
+"Date_Entered": 1775908800000,
+"Address": "1119 Invented Ln",
+"Applicant": "Example Applicant 119 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 3000000
+},
+{
+"Date_Entered": 1775476800000,
+"Address": "1120 Example Pike",
+"Applicant": "Example Applicant 120 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 3000000
+},
+{
+"Date_Entered": 1777204800000,
+"Address": "1121 Sample Ave",
+"Applicant": "Example Applicant 121 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1776081600000,
+"Address": "1122 Invented Ln",
+"Applicant": "Example Applicant 122 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1776772800000,
+"Address": "1123 Invented Ln",
+"Applicant": "Example Applicant 123 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1775649600000,
+"Address": "1124 Placeholder Rd",
+"Applicant": "Example Applicant 124 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 3000000
+},
+{
+"Date_Entered": 1775995200000,
+"Address": "1125 Invented Ln",
+"Applicant": "Example Applicant 125 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1775822400000,
+"Address": "1126 Fixture Way",
+"Applicant": "Example Applicant 126 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1775908800000,
+"Address": "1127 Madeup Blvd",
+"Applicant": "Example Applicant 127 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1777204800000,
+"Address": "1128 Placeholder Rd",
+"Applicant": "Example Applicant 128 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1776340800000,
+"Address": "1129 Invented Ln",
+"Applicant": "Example Applicant 129 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1775304000000,
+"Address": "1130 Invented Ln",
+"Applicant": "Example Applicant 130 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1776513600000,
+"Address": "1131 Madeup Blvd",
+"Applicant": "Example Applicant 131 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1776427200000,
+"Address": "1132 Madeup Blvd",
+"Applicant": "Example Applicant 132 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1776859200000,
+"Address": "1133 Sample Ave",
+"Applicant": "Example Applicant 133 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1775304000000,
+"Address": "1134 Madeup Blvd",
+"Applicant": "Example Applicant 134 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1777291200000,
+"Address": "1135 Placeholder Rd",
+"Applicant": "Example Applicant 135 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1775131200000,
+"Address": "1136 Fixture Way",
+"Applicant": "Example Applicant 136 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 3000000
+},
+{
+"Date_Entered": 1775304000000,
+"Address": "1136 Fixture Way",
+"Applicant": "Example Applicant 137 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1775044800000,
+"Address": "1132 Madeup Blvd",
+"Applicant": "Example Applicant 138 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1776772800000,
+"Address": "1126 Fixture Way",
+"Applicant": "Example Applicant 139 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 3000000
+},
+{
+"Date_Entered": 1777204800000,
+"Address": "1133 Sample Ave",
+"Applicant": "Example Applicant 140 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1776686400000,
+"Address": "1141 Example Pike",
+"Applicant": "Example Applicant 141",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1776513600000,
+"Address": "1142 Madeup Blvd",
+"Applicant": "Example Applicant 142",
+"Const_Cost": 900000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+},
+{
+"Date_Entered": 1775476800000,
+"Address": "1143 Fixture Way",
+"Applicant": "Example Applicant 143",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1776168000000,
+"Address": "1144 Placeholder Rd",
+"Applicant": "Example Applicant 144",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+},
+{
+"Date_Entered": 1777377600000,
+"Address": "1145 Madeup Blvd",
+"Applicant": "Example Applicant 145",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1776254400000,
+"Address": "1146 Placeholder Rd",
+"Applicant": "Example Applicant 146",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+},
+{
+"Date_Entered": 1775044800000,
+"Address": "1147 Sample Ave",
+"Applicant": "Example Applicant 147",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1775044800000,
+"Address": "1148 Sample Ave",
+"Applicant": "Example Applicant 148",
+"Const_Cost": 45000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+},
+{
+"Date_Entered": 1777896000000,
+"Address": "1149 Invented Ln",
+"Applicant": "Example Applicant 149 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1779364800000,
+"Address": "1150 Sample Ave",
+"Applicant": "Example Applicant 150 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1777982400000,
+"Address": "1151 Fixture Way",
+"Applicant": "Example Applicant 151 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1778241600000,
+"Address": "1152 Fixture Way",
+"Applicant": "Example Applicant 152 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1777636800000,
+"Address": "1153 Placeholder Rd",
+"Applicant": "Example Applicant 153 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1779796800000,
+"Address": "1154 Sample Ave",
+"Applicant": "Example Applicant 154 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1779883200000,
+"Address": "1155 Madeup Blvd",
+"Applicant": "Example Applicant 155 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 3000000
+},
+{
+"Date_Entered": 1778068800000,
+"Address": "1156 Fixture Way",
+"Applicant": "Example Applicant 156 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1778673600000,
+"Address": "1157 Placeholder Rd",
+"Applicant": "Example Applicant 157 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1778846400000,
+"Address": "1158 Example Pike",
+"Applicant": "Example Applicant 158 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1779969600000,
+"Address": "1159 Madeup Blvd",
+"Applicant": "Example Applicant 159 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1778414400000,
+"Address": "1160 Fixture Way",
+"Applicant": "Example Applicant 160 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1779192000000,
+"Address": "1161 Example Pike",
+"Applicant": "Example Applicant 161 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 3000000
+},
+{
+"Date_Entered": 1779710400000,
+"Address": "1162 Sample Ave",
+"Applicant": "Example Applicant 162 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1778155200000,
+"Address": "1163 Placeholder Rd",
+"Applicant": "Example Applicant 163 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1777636800000,
+"Address": "1164 Example Pike",
+"Applicant": "Example Applicant 164 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1779883200000,
+"Address": "1165 Fixture Way",
+"Applicant": "Example Applicant 165 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1779019200000,
+"Address": "1159 Madeup Blvd",
+"Applicant": "Example Applicant 166 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1779883200000,
+"Address": "1151 Fixture Way",
+"Applicant": "Example Applicant 167 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 3000000
+},
+{
+"Date_Entered": 1779192000000,
+"Address": "1152 Fixture Way",
+"Applicant": "Example Applicant 168 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1779624000000,
+"Address": "1164 Example Pike",
+"Applicant": "Example Applicant 169 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 3000000
+},
+{
+"Date_Entered": 1779364800000,
+"Address": "1170 Placeholder Rd",
+"Applicant": "Example Applicant 170",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1779364800000,
+"Address": "1171 Placeholder Rd",
+"Applicant": "Example Applicant 171",
+"Const_Cost": 45000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+},
+{
+"Date_Entered": 1778673600000,
+"Address": "1172 Invented Ln",
+"Applicant": "Example Applicant 172",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1779796800000,
+"Address": "1173 Invented Ln",
+"Applicant": "Example Applicant 173",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+},
+{
+"Date_Entered": 1779624000000,
+"Address": "1174 Madeup Blvd",
+"Applicant": "Example Applicant 174",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1777982400000,
+"Address": "1175 Fixture Way",
+"Applicant": "Example Applicant 175",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+},
+{
+"Date_Entered": 1779710400000,
+"Address": "1176 Example Pike",
+"Applicant": "Example Applicant 176",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1779278400000,
+"Address": "1177 Invented Ln",
+"Applicant": "Example Applicant 177",
+"Const_Cost": 900000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+},
+{
+"Date_Entered": 1781006400000,
+"Address": "1178 Invented Ln",
+"Applicant": "Example Applicant 178 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1782475200000,
+"Address": "1179 Example Pike",
+"Applicant": "Example Applicant 179 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1780660800000,
+"Address": "1180 Madeup Blvd",
+"Applicant": "Example Applicant 180 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1782302400000,
+"Address": "1181 Placeholder Rd",
+"Applicant": "Example Applicant 181 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1782216000000,
+"Address": "1182 Sample Ave",
+"Applicant": "Example Applicant 182 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 3000000
+},
+{
+"Date_Entered": 1781956800000,
+"Address": "1183 Madeup Blvd",
+"Applicant": "Example Applicant 183 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 3000000
+},
+{
+"Date_Entered": 1781179200000,
+"Address": "1184 Example Pike",
+"Applicant": "Example Applicant 184 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1780401600000,
+"Address": "1185 Madeup Blvd",
+"Applicant": "Example Applicant 185 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1781179200000,
+"Address": "1186 Invented Ln",
+"Applicant": "Example Applicant 186 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1780833600000,
+"Address": "1187 Example Pike",
+"Applicant": "Example Applicant 187 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1780833600000,
+"Address": "1188 Invented Ln",
+"Applicant": "Example Applicant 188 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1782129600000,
+"Address": "1189 Invented Ln",
+"Applicant": "Example Applicant 189 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1782561600000,
+"Address": "1190 Example Pike",
+"Applicant": "Example Applicant 190 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1782475200000,
+"Address": "1191 Example Pike",
+"Applicant": "Example Applicant 191 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1780488000000,
+"Address": "1192 Placeholder Rd",
+"Applicant": "Example Applicant 192 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1781265600000,
+"Address": "1193 Madeup Blvd",
+"Applicant": "Example Applicant 193 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1780660800000,
+"Address": "1194 Sample Ave",
+"Applicant": "Example Applicant 194 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1780660800000,
+"Address": "1195 Invented Ln",
+"Applicant": "Example Applicant 195 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1781438400000,
+"Address": "1192 Placeholder Rd",
+"Applicant": "Example Applicant 196 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 3000000
+},
+{
+"Date_Entered": 1781611200000,
+"Address": "1194 Sample Ave",
+"Applicant": "Example Applicant 197 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 3000000
+},
+{
+"Date_Entered": 1782561600000,
+"Address": "1187 Example Pike",
+"Applicant": "Example Applicant 198 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1781092800000,
+"Address": "1189 Invented Ln",
+"Applicant": "Example Applicant 199 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1780747200000,
+"Address": "1200 Placeholder Rd",
+"Applicant": "Example Applicant 200",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1782216000000,
+"Address": "1201 Invented Ln",
+"Applicant": "Example Applicant 201",
+"Const_Cost": 45000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+},
+{
+"Date_Entered": 1781179200000,
+"Address": "1202 Invented Ln",
+"Applicant": "Example Applicant 202",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1781352000000,
+"Address": "1203 Madeup Blvd",
+"Applicant": "Example Applicant 203",
+"Const_Cost": 45000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+},
+{
+"Date_Entered": 1781265600000,
+"Address": "1204 Placeholder Rd",
+"Applicant": "Example Applicant 204",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1780747200000,
+"Address": "1205 Example Pike",
+"Applicant": "Example Applicant 205",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+},
+{
+"Date_Entered": 1781784000000,
+"Address": "1206 Example Pike",
+"Applicant": "Example Applicant 206",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1782388800000,
+"Address": "1207 Sample Ave",
+"Applicant": "Example Applicant 207",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+},
+{
+"Date_Entered": 1784894400000,
+"Address": "1208 Invented Ln",
+"Applicant": "Example Applicant 208 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1784808000000,
+"Address": "1209 Fixture Way",
+"Applicant": "Example Applicant 209 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1784980800000,
+"Address": "1210 Placeholder Rd",
+"Applicant": "Example Applicant 210 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1783166400000,
+"Address": "1211 Example Pike",
+"Applicant": "Example Applicant 211 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1783857600000,
+"Address": "1212 Madeup Blvd",
+"Applicant": "Example Applicant 212 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1782907200000,
+"Address": "1213 Madeup Blvd",
+"Applicant": "Example Applicant 213 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 3000000
+},
+{
+"Date_Entered": 1784635200000,
+"Address": "1214 Example Pike",
+"Applicant": "Example Applicant 214 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1783166400000,
+"Address": "1215 Example Pike",
+"Applicant": "Example Applicant 215 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1784376000000,
+"Address": "1216 Example Pike",
+"Applicant": "Example Applicant 216 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 3000000
+},
+{
+"Date_Entered": 1785153600000,
+"Address": "1217 Fixture Way",
+"Applicant": "Example Applicant 217 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1784030400000,
+"Address": "1218 Sample Ave",
+"Applicant": "Example Applicant 218 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1785240000000,
+"Address": "1219 Madeup Blvd",
+"Applicant": "Example Applicant 219 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1783339200000,
+"Address": "1220 Example Pike",
+"Applicant": "Example Applicant 220 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1783425600000,
+"Address": "1221 Madeup Blvd",
+"Applicant": "Example Applicant 221 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 3000000
+},
+{
+"Date_Entered": 1784289600000,
+"Address": "1222 Madeup Blvd",
+"Applicant": "Example Applicant 222 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1784808000000,
+"Address": "1223 Invented Ln",
+"Applicant": "Example Applicant 223 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 3000000
+},
+{
+"Date_Entered": 1783339200000,
+"Address": "1224 Example Pike",
+"Applicant": "Example Applicant 224 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1784203200000,
+"Address": "1211 Example Pike",
+"Applicant": "Example Applicant 225 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1784635200000,
+"Address": "1217 Fixture Way",
+"Applicant": "Example Applicant 226 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1783339200000,
+"Address": "1208 Invented Ln",
+"Applicant": "Example Applicant 227 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1783512000000,
+"Address": "1209 Fixture Way",
+"Applicant": "Example Applicant 228 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 3000000
+},
+{
+"Date_Entered": 1784635200000,
+"Address": "1229 Invented Ln",
+"Applicant": "Example Applicant 229",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1785240000000,
+"Address": "1230 Invented Ln",
+"Applicant": "Example Applicant 230",
+"Const_Cost": 45000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+},
+{
+"Date_Entered": 1785240000000,
+"Address": "1231 Fixture Way",
+"Applicant": "Example Applicant 231",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1784462400000,
+"Address": "1232 Madeup Blvd",
+"Applicant": "Example Applicant 232",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+},
+{
+"Date_Entered": 1784289600000,
+"Address": "1233 Placeholder Rd",
+"Applicant": "Example Applicant 233",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1784116800000,
+"Address": "1234 Placeholder Rd",
+"Applicant": "Example Applicant 234",
+"Const_Cost": 900000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+},
+{
+"Date_Entered": 1783425600000,
+"Address": "1235 Fixture Way",
+"Applicant": "Example Applicant 235",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1782993600000,
+"Address": "1236 Example Pike",
+"Applicant": "Example Applicant 236",
+"Const_Cost": 45000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+},
+{
+"Date_Entered": 1787313600000,
+"Address": "1237 Madeup Blvd",
+"Applicant": "Example Applicant 237 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1786968000000,
+"Address": "1238 Madeup Blvd",
+"Applicant": "Example Applicant 238 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1787659200000,
+"Address": "1239 Madeup Blvd",
+"Applicant": "Example Applicant 239 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1787572800000,
+"Address": "1240 Fixture Way",
+"Applicant": "Example Applicant 240 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1787918400000,
+"Address": "1241 Placeholder Rd",
+"Applicant": "Example Applicant 241 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1787140800000,
+"Address": "1242 Fixture Way",
+"Applicant": "Example Applicant 242 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1787054400000,
+"Address": "1243 Example Pike",
+"Applicant": "Example Applicant 243 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 3000000
+},
+{
+"Date_Entered": 1785931200000,
+"Address": "1244 Sample Ave",
+"Applicant": "Example Applicant 244 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1785844800000,
+"Address": "1245 Madeup Blvd",
+"Applicant": "Example Applicant 245 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1785672000000,
+"Address": "1246 Example Pike",
+"Applicant": "Example Applicant 246 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1787227200000,
+"Address": "1247 Madeup Blvd",
+"Applicant": "Example Applicant 247 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1787140800000,
+"Address": "1248 Placeholder Rd",
+"Applicant": "Example Applicant 248 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 3000000
+},
+{
+"Date_Entered": 1785931200000,
+"Address": "1249 Example Pike",
+"Applicant": "Example Applicant 249 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1785585600000,
+"Address": "1250 Placeholder Rd",
+"Applicant": "Example Applicant 250 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1786622400000,
+"Address": "1251 Sample Ave",
+"Applicant": "Example Applicant 251 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1787918400000,
+"Address": "1252 Sample Ave",
+"Applicant": "Example Applicant 252 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1786881600000,
+"Address": "1253 Madeup Blvd",
+"Applicant": "Example Applicant 253 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1787659200000,
+"Address": "1254 Example Pike",
+"Applicant": "Example Applicant 254 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1787745600000,
+"Address": "1252 Sample Ave",
+"Applicant": "Example Applicant 255 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1786622400000,
+"Address": "1239 Madeup Blvd",
+"Applicant": "Example Applicant 256 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1787227200000,
+"Address": "1238 Madeup Blvd",
+"Applicant": "Example Applicant 257 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1786017600000,
+"Address": "1242 Fixture Way",
+"Applicant": "Example Applicant 258 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1786449600000,
+"Address": "1259 Fixture Way",
+"Applicant": "Example Applicant 259",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1787400000000,
+"Address": "1260 Fixture Way",
+"Applicant": "Example Applicant 260",
+"Const_Cost": 45000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+},
+{
+"Date_Entered": 1787140800000,
+"Address": "1261 Sample Ave",
+"Applicant": "Example Applicant 261",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1786449600000,
+"Address": "1262 Madeup Blvd",
+"Applicant": "Example Applicant 262",
+"Const_Cost": 900000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+},
+{
+"Date_Entered": 1786017600000,
+"Address": "1263 Madeup Blvd",
+"Applicant": "Example Applicant 263",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1787054400000,
+"Address": "1264 Madeup Blvd",
+"Applicant": "Example Applicant 264",
+"Const_Cost": 900000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+},
+{
+"Date_Entered": 1786449600000,
+"Address": "1265 Sample Ave",
+"Applicant": "Example Applicant 265",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1786276800000,
+"Address": "1266 Example Pike",
+"Applicant": "Example Applicant 266",
+"Const_Cost": 900000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+},
+{
+"Date_Entered": 1788350400000,
+"Address": "1267 Sample Ave",
+"Applicant": "Example Applicant 267 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1789732800000,
+"Address": "1268 Placeholder Rd",
+"Applicant": "Example Applicant 268 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1788782400000,
+"Address": "1269 Sample Ave",
+"Applicant": "Example Applicant 269 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1788264000000,
+"Address": "1270 Sample Ave",
+"Applicant": "Example Applicant 270 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1789992000000,
+"Address": "1271 Madeup Blvd",
+"Applicant": "Example Applicant 271 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1790424000000,
+"Address": "1272 Madeup Blvd",
+"Applicant": "Example Applicant 272 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1788609600000,
+"Address": "1273 Example Pike",
+"Applicant": "Example Applicant 273 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1789128000000,
+"Address": "1274 Example Pike",
+"Applicant": "Example Applicant 274 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1789819200000,
+"Address": "1275 Madeup Blvd",
+"Applicant": "Example Applicant 275 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 3000000
+},
+{
+"Date_Entered": 1788696000000,
+"Address": "1276 Invented Ln",
+"Applicant": "Example Applicant 276 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1789732800000,
+"Address": "1277 Placeholder Rd",
+"Applicant": "Example Applicant 277 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1789041600000,
+"Address": "1278 Sample Ave",
+"Applicant": "Example Applicant 278 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1790164800000,
+"Address": "1279 Placeholder Rd",
+"Applicant": "Example Applicant 279 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1790078400000,
+"Address": "1280 Madeup Blvd",
+"Applicant": "Example Applicant 280 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1790424000000,
+"Address": "1281 Sample Ave",
+"Applicant": "Example Applicant 281 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1790078400000,
+"Address": "1282 Example Pike",
+"Applicant": "Example Applicant 282 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1789300800000,
+"Address": "1283 Madeup Blvd",
+"Applicant": "Example Applicant 283 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1788609600000,
+"Address": "1278 Sample Ave",
+"Applicant": "Example Applicant 284 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1790596800000,
+"Address": "1276 Invented Ln",
+"Applicant": "Example Applicant 285 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1789560000000,
+"Address": "1278 Sample Ave",
+"Applicant": "Example Applicant 286 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1789041600000,
+"Address": "1274 Example Pike",
+"Applicant": "Example Applicant 287 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1790251200000,
+"Address": "1288 Madeup Blvd",
+"Applicant": "Example Applicant 288",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1789300800000,
+"Address": "1289 Fixture Way",
+"Applicant": "Example Applicant 289",
+"Const_Cost": 900000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+},
+{
+"Date_Entered": 1788350400000,
+"Address": "1290 Fixture Way",
+"Applicant": "Example Applicant 290",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1790078400000,
+"Address": "1291 Invented Ln",
+"Applicant": "Example Applicant 291",
+"Const_Cost": 45000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+},
+{
+"Date_Entered": 1789819200000,
+"Address": "1292 Sample Ave",
+"Applicant": "Example Applicant 292",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1789387200000,
+"Address": "1293 Sample Ave",
+"Applicant": "Example Applicant 293",
+"Const_Cost": 45000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+},
+{
+"Date_Entered": 1790078400000,
+"Address": "1294 Fixture Way",
+"Applicant": "Example Applicant 294",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1790251200000,
+"Address": "1295 Sample Ave",
+"Applicant": "Example Applicant 295",
+"Const_Cost": 45000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+},
+{
+"Date_Entered": 1792238400000,
+"Address": "1296 Example Pike",
+"Applicant": "Example Applicant 296 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1790942400000,
+"Address": "1297 Fixture Way",
+"Applicant": "Example Applicant 297 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1793102400000,
+"Address": "1298 Madeup Blvd",
+"Applicant": "Example Applicant 298 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1790856000000,
+"Address": "1299 Sample Ave",
+"Applicant": "Example Applicant 299 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 3000000
+},
+{
+"Date_Entered": 1792497600000,
+"Address": "1300 Sample Ave",
+"Applicant": "Example Applicant 300 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1792756800000,
+"Address": "1301 Placeholder Rd",
+"Applicant": "Example Applicant 301 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1791460800000,
+"Address": "1302 Invented Ln",
+"Applicant": "Example Applicant 302 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1790942400000,
+"Address": "1303 Madeup Blvd",
+"Applicant": "Example Applicant 303 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1791288000000,
+"Address": "1304 Invented Ln",
+"Applicant": "Example Applicant 304 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1790942400000,
+"Address": "1305 Fixture Way",
+"Applicant": "Example Applicant 305 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1791374400000,
+"Address": "1306 Placeholder Rd",
+"Applicant": "Example Applicant 306 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1791979200000,
+"Address": "1307 Example Pike",
+"Applicant": "Example Applicant 307 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1791720000000,
+"Address": "1308 Madeup Blvd",
+"Applicant": "Example Applicant 308 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 3000000
+},
+{
+"Date_Entered": 1791460800000,
+"Address": "1309 Fixture Way",
+"Applicant": "Example Applicant 309 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1792670400000,
+"Address": "1310 Sample Ave",
+"Applicant": "Example Applicant 310 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 3000000
+},
+{
+"Date_Entered": 1792756800000,
+"Address": "1311 Placeholder Rd",
+"Applicant": "Example Applicant 311 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1793188800000,
+"Address": "1312 Madeup Blvd",
+"Applicant": "Example Applicant 312 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1792324800000,
+"Address": "1313 Madeup Blvd",
+"Applicant": "Example Applicant 313 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1792324800000,
+"Address": "1305 Fixture Way",
+"Applicant": "Example Applicant 314 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1791806400000,
+"Address": "1304 Invented Ln",
+"Applicant": "Example Applicant 315 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1792238400000,
+"Address": "1303 Madeup Blvd",
+"Applicant": "Example Applicant 316 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1791892800000,
+"Address": "1312 Madeup Blvd",
+"Applicant": "Example Applicant 317 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1790942400000,
+"Address": "1318 Madeup Blvd",
+"Applicant": "Example Applicant 318",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1791288000000,
+"Address": "1319 Example Pike",
+"Applicant": "Example Applicant 319",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+},
+{
+"Date_Entered": 1791201600000,
+"Address": "1320 Example Pike",
+"Applicant": "Example Applicant 320",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1792929600000,
+"Address": "1321 Placeholder Rd",
+"Applicant": "Example Applicant 321",
+"Const_Cost": 900000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+},
+{
+"Date_Entered": 1792929600000,
+"Address": "1322 Madeup Blvd",
+"Applicant": "Example Applicant 322",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1792670400000,
+"Address": "1323 Madeup Blvd",
+"Applicant": "Example Applicant 323",
+"Const_Cost": 45000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+},
+{
+"Date_Entered": 1791806400000,
+"Address": "1324 Fixture Way",
+"Applicant": "Example Applicant 324",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1792670400000,
+"Address": "1325 Example Pike",
+"Applicant": "Example Applicant 325",
+"Const_Cost": 900000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+},
+{
+"Date_Entered": 1794916800000,
+"Address": "1326 Sample Ave",
+"Applicant": "Example Applicant 326 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 3000000
+},
+{
+"Date_Entered": 1794657600000,
+"Address": "1327 Invented Ln",
+"Applicant": "Example Applicant 327 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1793534400000,
+"Address": "1328 Fixture Way",
+"Applicant": "Example Applicant 328 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1794744000000,
+"Address": "1329 Invented Ln",
+"Applicant": "Example Applicant 329 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1795867200000,
+"Address": "1330 Example Pike",
+"Applicant": "Example Applicant 330 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1794744000000,
+"Address": "1331 Fixture Way",
+"Applicant": "Example Applicant 331 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 3000000
+},
+{
+"Date_Entered": 1795176000000,
+"Address": "1332 Example Pike",
+"Applicant": "Example Applicant 332 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1793880000000,
+"Address": "1333 Invented Ln",
+"Applicant": "Example Applicant 333 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1794744000000,
+"Address": "1334 Madeup Blvd",
+"Applicant": "Example Applicant 334 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 3000000
+},
+{
+"Date_Entered": 1794916800000,
+"Address": "1335 Invented Ln",
+"Applicant": "Example Applicant 335 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1794225600000,
+"Address": "1336 Fixture Way",
+"Applicant": "Example Applicant 336 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1795867200000,
+"Address": "1337 Fixture Way",
+"Applicant": "Example Applicant 337 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1794744000000,
+"Address": "1338 Invented Ln",
+"Applicant": "Example Applicant 338 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1794225600000,
+"Address": "1339 Invented Ln",
+"Applicant": "Example Applicant 339 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1795780800000,
+"Address": "1340 Fixture Way",
+"Applicant": "Example Applicant 340 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1795176000000,
+"Address": "1341 Madeup Blvd",
+"Applicant": "Example Applicant 341 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1793793600000,
+"Address": "1342 Sample Ave",
+"Applicant": "Example Applicant 342 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1793620800000,
+"Address": "1342 Sample Ave",
+"Applicant": "Example Applicant 343 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1794571200000,
+"Address": "1329 Invented Ln",
+"Applicant": "Example Applicant 344 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1795176000000,
+"Address": "1335 Invented Ln",
+"Applicant": "Example Applicant 345 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1793966400000,
+"Address": "1342 Sample Ave",
+"Applicant": "Example Applicant 346 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1795694400000,
+"Address": "1347 Sample Ave",
+"Applicant": "Example Applicant 347",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1793534400000,
+"Address": "1348 Sample Ave",
+"Applicant": "Example Applicant 348",
+"Const_Cost": 900000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+},
+{
+"Date_Entered": 1793880000000,
+"Address": "1349 Madeup Blvd",
+"Applicant": "Example Applicant 349",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1795867200000,
+"Address": "1350 Example Pike",
+"Applicant": "Example Applicant 350",
+"Const_Cost": 900000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+},
+{
+"Date_Entered": 1795694400000,
+"Address": "1351 Example Pike",
+"Applicant": "Example Applicant 351",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1794139200000,
+"Address": "1352 Invented Ln",
+"Applicant": "Example Applicant 352",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+},
+{
+"Date_Entered": 1795003200000,
+"Address": "1353 Invented Ln",
+"Applicant": "Example Applicant 353",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1795521600000,
+"Address": "1354 Madeup Blvd",
+"Applicant": "Example Applicant 354",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+},
+{
+"Date_Entered": 1798113600000,
+"Address": "1355 Fixture Way",
+"Applicant": "Example Applicant 355 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 3000000
+},
+{
+"Date_Entered": 1797422400000,
+"Address": "1356 Fixture Way",
+"Applicant": "Example Applicant 356 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1797422400000,
+"Address": "1357 Sample Ave",
+"Applicant": "Example Applicant 357 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1797422400000,
+"Address": "1358 Madeup Blvd",
+"Applicant": "Example Applicant 358 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1796126400000,
+"Address": "1359 Invented Ln",
+"Applicant": "Example Applicant 359 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1796904000000,
+"Address": "1360 Fixture Way",
+"Applicant": "Example Applicant 360 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1796385600000,
+"Address": "1361 Invented Ln",
+"Applicant": "Example Applicant 361 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1797508800000,
+"Address": "1362 Sample Ave",
+"Applicant": "Example Applicant 362 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1796558400000,
+"Address": "1363 Invented Ln",
+"Applicant": "Example Applicant 363 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1796558400000,
+"Address": "1364 Madeup Blvd",
+"Applicant": "Example Applicant 364 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1798113600000,
+"Address": "1365 Madeup Blvd",
+"Applicant": "Example Applicant 365 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 3000000
+},
+{
+"Date_Entered": 1796126400000,
+"Address": "1366 Madeup Blvd",
+"Applicant": "Example Applicant 366 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 750000
+},
+{
+"Date_Entered": 1796472000000,
+"Address": "1367 Invented Ln",
+"Applicant": "Example Applicant 367 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1796817600000,
+"Address": "1368 Invented Ln",
+"Applicant": "Example Applicant 368 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1798113600000,
+"Address": "1369 Placeholder Rd",
+"Applicant": "Example Applicant 369 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1797422400000,
+"Address": "1370 Sample Ave",
+"Applicant": "Example Applicant 370 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 1200000
+},
+{
+"Date_Entered": 1797163200000,
+"Address": "1371 Fixture Way",
+"Applicant": "Example Applicant 371 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 3000000
+},
+{
+"Date_Entered": 1796472000000,
+"Address": "1372 Sample Ave",
+"Applicant": "Example Applicant 372 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 260000
+},
+{
+"Date_Entered": 1796472000000,
+"Address": "1361 Invented Ln",
+"Applicant": "Example Applicant 373 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1797336000000,
+"Address": "1360 Fixture Way",
+"Applicant": "Example Applicant 374 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1796644800000,
+"Address": "1365 Madeup Blvd",
+"Applicant": "Example Applicant 375 LLC",
+"Permit_Type_Descr": "Commercial - Tenant Finish Out",
+"Const_Cost": 3000000
+},
+{
+"Date_Entered": 1796904000000,
+"Address": "1364 Madeup Blvd",
+"Applicant": "Example Applicant 376 LLC",
+"Permit_Type_Descr": "COMMERCIAL - NEW",
+"Const_Cost": 400000
+},
+{
+"Date_Entered": 1798113600000,
+"Address": "1377 Fixture Way",
+"Applicant": "Example Applicant 377",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1796126400000,
+"Address": "1378 Fixture Way",
+"Applicant": "Example Applicant 378",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+},
+{
+"Date_Entered": 1796644800000,
+"Address": "1379 Placeholder Rd",
+"Applicant": "Example Applicant 379",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1796904000000,
+"Address": "1380 Placeholder Rd",
+"Applicant": "Example Applicant 380",
+"Const_Cost": 900000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+},
+{
+"Date_Entered": 1797076800000,
+"Address": "1381 Madeup Blvd",
+"Applicant": "Example Applicant 381",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1796299200000,
+"Address": "1382 Fixture Way",
+"Applicant": "Example Applicant 382",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+},
+{
+"Date_Entered": 1796904000000,
+"Address": "1383 Placeholder Rd",
+"Applicant": "Example Applicant 383",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "COMMERCIAL - SIGN"
+},
+{
+"Date_Entered": 1797076800000,
+"Address": "1384 Placeholder Rd",
+"Applicant": "Example Applicant 384",
+"Const_Cost": 8000,
+"Permit_Type_Descr": "RESIDENTIAL - ADDITION"
+}
+]
