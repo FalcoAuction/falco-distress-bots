@@ -594,7 +594,8 @@ class BotBase:
                     try:
                         inserted = client.table("homeowner_requests_staging").insert(new_rows).execute().data or []
                         staged += len(inserted)
-                        fresh += [by_key[r.get("pipeline_lead_key")] for r in inserted if r.get("pipeline_lead_key") in by_key]
+                        # Bookkeeping only: it must never raise here, or a landed batch would be retried row by row.
+                        fresh += [by_key[k] for k in (r.get("pipeline_lead_key") for r in inserted if isinstance(r, dict)) if k in by_key]
                         dupes += len(new_rows) - len(inserted)
                     except Exception as e:
                         # One bad row fails the whole batch insert. Fall
@@ -604,7 +605,7 @@ class BotBase:
                             try:
                                 inserted = client.table("homeowner_requests_staging").insert(row).execute().data or []
                                 staged += len(inserted)
-                                fresh += [by_key[row["pipeline_lead_key"]]] if inserted else []
+                                fresh += [lead for lead in [by_key.get(row.get("pipeline_lead_key"))] if lead is not None and inserted]
                                 dupes += 1 - len(inserted)
                             except Exception as e2:
                                 self.logger.warning(f"staging insert failed for {row.get('pipeline_lead_key')}: {e2}")
