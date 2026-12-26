@@ -139,6 +139,7 @@ from . import lien_shortlist_bot
 from . import free_lien_review_bot
 from . import shelby_free_chain_bot
 from . import free_county_completion_bot
+from . import owner_of_record_bot
 from . import middle_tn_skiptrace_bot
 from . import tracerfy_skip_trace_bot
 from . import realestateapi_property_bot
@@ -378,6 +379,9 @@ NEW_BOTS = [
     ("free_lien_review", free_lien_review_bot.run),
     ("shelby_free_chain", shelby_free_chain_bot.run),
     ("free_county_completion", free_county_completion_bot.run),
+    # Free: owner of record from county records already on the row or on disk.
+    # Writes raw_payload.owner_of_record only; no column, no ranking change.
+    ("owner_of_record", owner_of_record_bot.run),
     # How past sales ended. Measurement only, so it gives way to all research
     # above it. Mostly waits: the Shelby Register asks for 30 s a request.
     ("foreclosure_results", foreclosure_results_bot.run),
