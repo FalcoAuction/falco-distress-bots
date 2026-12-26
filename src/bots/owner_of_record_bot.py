@@ -59,7 +59,12 @@ KEY = rules.KEY
 MAX_PER_RUN = int(os.environ.get("OWNER_OF_RECORD_CAP", "100"))
 LOOKUP_CAP = int(os.environ.get("OWNER_OF_RECORD_LOOKUP_CAP", "15"))
 RECENT_DAYS = 45
+RECENT_STATUSES = ("pending", "verified", "promoted")   # every status but rejected
+RECENT_LIMIT = 300      # newest rows read per status
 RANKED_TOP = 300
+SALE_PAGE = 1000        # PostgREST's row limit
+SALE_PAGES = 5          # most requests for the sale-ahead ids
+PRIOR_BATCHES = 30      # most primary-key batches read to find rows that are due
 ID_BATCH = 100
 BUDGET_SECONDS = 240
 # A county bot's run counts toward this run's allowance when it started this recently.
@@ -320,47 +325,107 @@ class OwnerOfRecordBot(BotBase):
 
     # ── selecting rows ──────────────────────────────────────────────────────
 
-    def candidates(self, today: str, cap: int, counts: Counter) -> List[Dict[str, Any]]:
-        """A bounded set of rows that need a finding. Four small indexed
-        reads; none walks the table."""
-        size = max(1, cap) * 2
-        soon = (datetime.fromisoformat(today) - timedelta(days=rules.RECHECK_OTHER_DAYS)).date().isoformat()
-        recent = (self.now - timedelta(days=RECENT_DAYS)).isoformat()
-        rows: Dict[str, Dict[str, Any]] = {}
+    def _sale_ahead_ids(self, today: str) -> List[str]:
+        """Ids of rows with a sale still ahead, soonest first. Small columns
+        only, paged by (sale date, id), at most SALE_PAGES requests."""
+        cols = "id,trustee_sale_date,staging_status"
+        base = lambda: self.client.table(TABLE).select(cols).neq("staging_status", "rejected")
+        out: List[str] = []
+        pages, after_day = 0, None
+        while pages < SALE_PAGES:
+            q = base().gt("trustee_sale_date", after_day) if after_day else base().gte("trustee_sale_date", today)
+            page = q.order("trustee_sale_date").order("id").limit(SALE_PAGE).execute().data or []
+            pages += 1
+            out += [r["id"] for r in page]
+            if len(page) < SALE_PAGE:
+                break
+            # A full page can end inside one sale day: finish that day by id.
+            after_day, after_id = page[-1]["trustee_sale_date"], page[-1]["id"]
+            while pages < SALE_PAGES:
+                rest = (base().eq("trustee_sale_date", after_day).gt("id", after_id)
+                        .order("id").limit(SALE_PAGE).execute().data) or []
+                pages += 1
+                out += [r["id"] for r in rest]
+                if len(rest) < SALE_PAGE:
+                    break
+                after_id = rest[-1]["id"]
+        return out
 
-        def read(label, build):
+    def _recent_ids(self) -> List[str]:
+        """Newest rows of each status still in play. One equality on the
+        status so the (staging_status, staged_at) index orders the read."""
+        since = (self.now - timedelta(days=RECENT_DAYS)).isoformat()
+        rows: List[Dict[str, Any]] = []
+        for status in RECENT_STATUSES:
+            rows += (self.client.table(TABLE).select("id,staged_at,staging_status").eq("staging_status", status)
+                     .order("staged_at", desc=True).limit(RECENT_LIMIT).execute().data) or []
+        rows = [r for r in rows if str(r.get("staged_at") or "") >= since]
+        return [r["id"] for r in sorted(rows, key=lambda r: str(r["staged_at"]), reverse=True)]
+
+    def _ranked(self) -> Dict[str, Any]:
+        day = (self.client.table("lead_opportunities").select("captured_on")
+               .order("captured_on", desc=True).limit(1).execute().data) or []
+        ranked = (self.client.table("lead_opportunities").select("staging_id,rank")
+                  .eq("captured_on", day[0]["captured_on"]).order("rank").limit(RANKED_TOP).execute().data) if day else []
+        return {o["staging_id"]: o.get("rank") for o in ranked or [] if o.get("staging_id")}
+
+    def candidates(self, today: str, cap: int, counts: Counter) -> List[Dict[str, Any]]:
+        """The rows this run will work, in working order, at most `cap`.
+
+        No read filters or orders on anything inside raw_payload: on the live
+        table that test alone took the sale-ahead read from 43 ms to 7.6 s.
+        Three steps: ids from small columns; then, by primary key and in
+        working order, only the stored finding of each id until `cap` rows
+        are due; then the payload keys the rules read, for those rows only."""
+        order: List[str] = []
+        rank: Dict[str, Any] = {}
+
+        def read(label, fetch):
             try:
-                for r in build().execute().data or []:
-                    rows.setdefault(r["id"], shape(r))
+                got = fetch()
                 counts["read:" + label] += 1
+                return got
             except Exception as exc:
                 counts["read_failed:" + label] += 1
                 self.logger.warning("Candidate read %s failed (%s)", label, type(exc).__name__)
+                return None
 
-        table = lambda: self.client.table(TABLE).select(SELECT).neq("staging_status", "rejected")
-        read("sale_ahead", lambda: table().gte("trustee_sale_date", today).is_(f"raw_payload->{KEY}", "null")
-             .order("trustee_sale_date").limit(size))
-        read("sale_ahead_recheck", lambda: table().gte("trustee_sale_date", today)
-             .lt(f"raw_payload->{KEY}->>checked_on", soon).order("trustee_sale_date").limit(size))
+        order += read("sale_ahead", lambda: self._sale_ahead_ids(today)) or []
+        rank = read("ranked", self._ranked) or {}
+        order += list(rank)
+        order += read("recent", self._recent_ids) or []
+        order = list(dict.fromkeys(order))
+        counts["candidate_ids"] = len(order)
+
+        chosen: List[str] = []
         try:
-            day = (self.client.table("lead_opportunities").select("captured_on")
-                   .order("captured_on", desc=True).limit(1).execute().data) or []
-            ranked = (self.client.table("lead_opportunities").select("staging_id,rank")
-                      .eq("captured_on", day[0]["captured_on"]).order("rank").limit(RANKED_TOP).execute().data) if day else []
-            rank = {o["staging_id"]: o.get("rank") for o in ranked or [] if o.get("staging_id")}
-            ids = [i for i in rank if i not in rows]
-            for start in range(0, len(ids), ID_BATCH):
-                for r in (self.client.table(TABLE).select(SELECT).in_("id", ids[start:start + ID_BATCH])
+            for start in range(0, min(len(order), PRIOR_BATCHES * ID_BATCH), ID_BATCH):
+                if len(chosen) >= cap:
+                    break
+                ids = order[start:start + ID_BATCH]
+                held = {r["id"]: r for r in (self.client.table(TABLE)
+                                             .select(f"id,staging_status,prior:raw_payload->{KEY}")
+                                             .in_("id", ids).execute().data) or []}
+                for i in ids:
+                    r = held.get(i)
+                    if r is None or r.get("staging_status") == "rejected":
+                        continue
+                    if rules.locked(r.get("prior")):
+                        counts["left_alone_reviewed"] += 1
+                    elif not rules.due(r.get("prior"), today):
+                        counts["checked_recently"] += 1
+                    elif len(chosen) < cap:
+                        chosen.append(i)
+            rows: Dict[str, Dict[str, Any]] = {}
+            for start in range(0, len(chosen), ID_BATCH):
+                for r in (self.client.table(TABLE).select(SELECT).in_("id", chosen[start:start + ID_BATCH])
                           .execute().data) or []:
-                    if r.get("staging_status") != "rejected" and rules.due(r.get("prior"), today):
-                        rows[r["id"]] = {**shape(r), "rank": rank.get(r["id"])}
-            counts["read:ranked"] += 1
-        except Exception as exc:  # the ranked list is optional
-            counts["read_failed:ranked"] += 1
-            self.logger.warning("Ranked list not read (%s)", type(exc).__name__)
-        read("recent", lambda: table().gte("staged_at", recent).is_(f"raw_payload->{KEY}", "null")
-             .order("staged_at", desc=True).limit(size))
-        return rules.ordered(rows.values(), today)
+                    rows[r["id"]] = {**shape(r), "rank": rank.get(r["id"])}
+        except Exception as exc:
+            counts["read_failed:rows"] += 1
+            self.logger.warning("Candidate rows not read (%s)", type(exc).__name__)
+            return []
+        return [rows[i] for i in chosen if i in rows]
 
     # ── runs ────────────────────────────────────────────────────────────────
 
@@ -443,10 +508,10 @@ class OwnerOfRecordBot(BotBase):
             today = self.now.date().isoformat()
             reads: Counter = Counter()
             rows = self.candidates(today, MAX_PER_RUN, reads)
-            if not any(k.startswith("read:") for k in reads):
+            if reads["read_failed:rows"] or not any(k.startswith("read:") for k in reads):
                 raise RuntimeError("no_candidate_read_succeeded")
-            counts = {**reads, **self.process(rows, write=write, cap=MAX_PER_RUN, today=today,
-                                               budget=BUDGET_SECONDS)["counts"]}
+            counts = dict(reads + Counter(self.process(rows, write=write, cap=MAX_PER_RUN, today=today,
+                                                       budget=BUDGET_SECONDS)["counts"]))
         except Exception as exc:
             error = type(exc).__name__
         written = counts.get("written", 0)
@@ -492,7 +557,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     reads: Counter = Counter()
     rows = bot.candidates(today, args.cap, reads)
     counts = bot.process(rows, write=args.write, cap=args.cap, today=today)["counts"]
-    print(json.dumps({**reads, **counts}, indent=1, sort_keys=True))
+    print(json.dumps(dict(reads + Counter(counts)), indent=1, sort_keys=True))
     return 0
 
 

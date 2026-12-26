@@ -20,7 +20,7 @@ from src.bots import _trustee_list_owner as county_check
 from src.bots import owner_of_record_bot as step
 from src.bots._comptroller import SCHEMA, street_key_from_comptroller
 from src.bots._hamilton_assessor_file import COLUMNS
-from tests._fake_supabase import FakeClient
+from tests import _fake_supabase
 
 TODAY = "2026-12-26"
 NOW = datetime(2026, 12, 26, 15, 0, tzinfo=timezone.utc)
@@ -185,6 +185,48 @@ class Matching(unittest.TestCase):
         self.assertEqual([r["id"] for r in rules.ordered(rows, TODAY)], ["soon", "later", "ranked", "new", "old", "past"])
 
 
+class _Query(_fake_supabase.Query):
+    """The fake query, plus two things the live table needs from this bot:
+    a filter or an order on raw_payload is recorded as a violation (that test
+    is what made the live read take 7.6 s), and order() may be called twice."""
+
+    def __init__(self, client, table):
+        super().__init__(client, table)
+        self.orders = []
+
+    def _add(self, record, test):
+        if self.table == step.TABLE and "raw_payload" in str(record[1]):
+            self.client.violations.append(("filter", record[1]))
+        return super()._add(record, test)
+
+    def order(self, column, desc=False, **_):
+        if self.table == step.TABLE and "raw_payload" in column:
+            self.client.violations.append(("order", column))
+        self.orders.append((column, desc))
+        return self
+
+    def execute(self):
+        rows = self.client.tables.setdefault(self.table, [])
+        for column, desc in reversed(self.orders):      # stable sorts, last key first
+            rows.sort(key=lambda r: (_fake_supabase._path(r, column) is None, _fake_supabase._path(r, column)), reverse=desc)
+        if self.select_text and "raw_payload" in self.select_text and self.table == step.TABLE \
+                and not any(f[0] == "in" and f[1] == "id" for f in self.filters):
+            self.client.violations.append(("payload_read_not_by_id", self.select_text[:40]))
+        return super().execute()
+
+
+class FakeClient(_fake_supabase.FakeClient):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.violations = []
+
+    def table(self, name):
+        return _Query(self, name)
+
+    def full_rows_read(self):
+        return sum(r["rows"] for r in self.reads if r["table"] == step.TABLE and r["select"] == step.SELECT)
+
+
 def comptroller_db(folder, parcels):
     """A tiny county roll: (parcelid, 'STREET NAME 12', owner)."""
     path = Path(folder) / "index.sqlite"
@@ -245,7 +287,42 @@ class Step(unittest.TestCase):
         with mock.patch.object(step, "_supabase", return_value=client), \
                 mock.patch("src.bots._base._supabase", return_value=client):
             bot = self.bot(client)
-            return bot, bot.run()
+            result = bot.run()
+        self.assertEqual(client.violations, [])
+        return bot, result
+
+    def test_candidate_reads_never_touch_raw_payload_and_stay_inside_the_cap(self):
+        many = [row(f"s{i:03d}", raw=mont(), trustee_sale_date=f"2027-01-{1 + i % 28:02d}") for i in range(260)]
+        many += [row(f"n{i:03d}", raw=mont(), staged_at=f"2026-12-{1 + i % 25:02d}T00:00:00+00:00") for i in range(150)]
+        done = {"status": "matched", "written_by": rules.WRITER, "checked_on": TODAY}
+        many += [row(f"d{i:03d}", raw={**mont(), rules.KEY: done}, trustee_sale_date="2026-12-27") for i in range(130)]
+        client = FakeClient(staging=many)
+        with mock.patch.object(step, "MAX_PER_RUN", 40), mock.patch.object(step, "SALE_PAGE", 100):
+            _, result = self.run_step(client)
+        self.assertEqual(client.violations, [])
+        self.assertEqual((result["staged"], result["checked"]), (40, 40))
+        self.assertLessEqual(client.full_rows_read(), 40 + step.ID_BATCH)
+        self.assertEqual(client.full_rows_read(), 40)
+        # the 130 finished rows sort first and are passed over on one small path each
+        self.assertEqual(result["checked_recently"], 130)
+        worked = [i["id"] for _, args in client.rpcs for i in args["p_rows"]]
+        self.assertTrue(all(i.startswith("s") for i in worked))
+        self.assertEqual(worked[0], "s000")                     # soonest sale first
+        for r in client.staging_reads():
+            if "raw_payload" in r["select"]:
+                self.assertLessEqual(r["rows"], step.ID_BATCH)
+            else:
+                self.assertNotIn("full_name", r["select"])      # id reads carry small columns only
+
+    def test_sale_day_longer_than_a_page_is_read_to_its_end(self):
+        client = FakeClient(staging=[row(f"s{i:02d}", raw=mont(), trustee_sale_date="2027-01-05") for i in range(25)]
+                            + [row("z", raw=mont(), trustee_sale_date="2027-01-09")])
+        with mock.patch.object(step, "SALE_PAGE", 10):
+            ids = self.bot(client)._sale_ahead_ids(TODAY)
+        self.assertEqual(ids, [f"s{i:02d}" for i in range(25)] + ["z"])
+        with mock.patch.object(step, "SALE_PAGE", 10), mock.patch.object(step, "SALE_PAGES", 2):
+            self.assertEqual(len(self.bot(client)._sale_ahead_ids(TODAY)), 20)      # hard cap on requests
+        self.assertEqual(client.violations, [])
 
     def test_local_comptroller_roll_one_parcel_or_nothing(self):
         db = comptroller_db(self.tmp.name, [("P1", "SAMPLETEST LN 12", OWNER), ("P2", "TWINTEST RD 40", OWNER),
