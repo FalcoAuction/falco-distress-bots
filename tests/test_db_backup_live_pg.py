@@ -5,6 +5,10 @@ installed, which is how .github/workflows/backup.yml runs it before the
 backup touches the real database. It shows that the drill's SQL works on a
 real server, that every common column type survives the trip, and that a
 drill handed a damaged run fails instead of passing.
+
+LiveRestore does the same for the full restore (_db_restore.py): an invented
+database with one of every kind of object is rebuilt in a scratch database of
+its own, and the server is then asked what it holds.
 """
 from __future__ import annotations
 
@@ -19,6 +23,8 @@ from pathlib import Path
 
 from src.bots import _db_backup as core
 from src.bots import _db_backup_drill as drill
+from src.bots import _db_restore as rebuild
+from tests.test_db_restore import ABSENT_ROLE, restore_fixture
 
 LIVE = os.environ.get("BACKUP_DRILL_LIVE") == "1" and drill.local_target(dict(os.environ)) is None and shutil.which("psql") is not None
 
@@ -140,6 +146,106 @@ class LiveDrill(unittest.TestCase):
         with self.assertRaises(drill.DrillError) as caught:
             self.pg.sql("select 'ZZSECRET value'::integer;")
         self.assertEqual(str(caught.exception), "22P02")
+
+
+@unittest.skipUnless(LIVE, "needs BACKUP_DRILL_LIVE=1, a local PGHOST and psql")
+class LiveRestore(unittest.TestCase):
+    DATABASE = "falco_restore_test"
+
+    def setUp(self):
+        self.folder = Path(tempfile.mkdtemp(prefix="falco-restore-test-"))
+        self.addCleanup(shutil.rmtree, self.folder, True)
+        env = dict(os.environ)
+        self.admin = drill.Psql(env)
+        self.admin.sql(f"drop database if exists {self.DATABASE} with (force);")
+        self.admin.sql(f"create database {self.DATABASE} template template0 encoding 'UTF8';")
+        self.addCleanup(self.admin.sql, f"drop database if exists {self.DATABASE} with (force);")
+        self.pg = drill.Psql({**env, "PGDATABASE": self.DATABASE})
+        self.logs = []
+        restore_fixture(self.folder, owner=env.get("PGUSER") or "postgres")
+
+    def one(self, sql):
+        return (self.pg.sql(sql).strip().splitlines() or [""])[-1]
+
+    def refused(self, sql):
+        with self.assertRaises(drill.DrillError) as caught:
+            self.pg.sql(sql)
+        return str(caught.exception)
+
+    def test_every_kind_of_object_is_there_and_works_after_a_restore(self):
+        result = rebuild.restore(self.folder, self.pg, self.logs.append, create_roles=True)
+        said = "\n".join(rebuild.summary(result))
+        self.assertEqual(result["result"], "done", said)
+        # The fixture holds two things that cannot be rebuilt, on purpose. Nothing else may fail.
+        self.assertEqual(result["failures"], [
+            {"kind": "tables", "name": "odd", "code": "42704", "note": "made with plain columns instead, so its rows still load"},
+            {"kind": "tables", "name": "events", "code": "none", "note": "a partitioned table: its columns and bounds are not in the manifest"}], said)
+        skipped = {(s["kind"], s["name"]) for s in result["skips"]}
+        self.assertEqual(skipped, {("extensions", "not_a_real_extension"), ("data", "skipped_one"), ("data", "rate_things"), ("keys", "events.events_pkey"),
+                                   ("indexes", "gone_table.gone_idx"), ("policies", "owners.absent may write"), ("grants", f"table owners to {ABSENT_ROLE}")})
+        self.assertEqual((result["tables"], result["rows"]), (4, 13))
+        public = "relnamespace = 'public'::regnamespace"
+
+        # Tables, with their real column types, and their rows.
+        counts = "|".join(self.one(f"select count(*) from public.{t};") for t in ("owners", "pets", "odd", '"Mixed Case"', "rate_things", "skipped_one"))
+        self.assertEqual(counts, "3|7|1|2|0|0")
+        self.assertEqual(self.one("select string_agg(attname || ':' || atttypid::regtype::text || ':' || attnotnull::text || ':' || attidentity || ':' || attgenerated, ',' order by attnum) "
+                                  "from pg_attribute where attrelid = 'public.owners'::regclass and attnum > 0;"),
+                         "id:bigint:true:d:,name:text:true::,mood:mood:false::,created:timestamp with time zone:false::,slug:text:false::s")
+        self.assertEqual(self.one("select string_agg(slug, ',' order by id) from public.owners;"), "owner one,owner two,owner three")
+        self.assertEqual(self.one("select string_agg(e.enumlabel::text, ',' order by e.enumsortorder) from pg_enum e where e.enumtypid = 'public.mood'::regtype;"), "calm,busy,it's fine")
+        self.assertEqual(self.one("select count(*) from pg_extension where extname = 'pgcrypto';"), "1")
+
+        # Keys, constraints, indexes.
+        self.assertEqual(self.one("select string_agg(conname || ':' || contype, ',' order by conname) from pg_constraint "
+                                  "where connamespace = 'public'::regnamespace and contype in ('p', 'u', 'c', 'f');"),
+                         "odd_pkey:p,owners_name_check:c,owners_name_key:u,owners_pkey:p,pets_owner_fk:f,pets_pkey:p,rate_things_pkey:p")
+        self.assertEqual(self.one("select string_agg(indexname::text, ',' order by indexname) from pg_indexes where schemaname = 'public';"),
+                         "mood_counts_mood,odd_pkey,owners_name_key,owners_pkey,owners_shout,pets_owner,pets_pkey,rate_things_pkey")
+
+        # Functions, views, triggers.
+        self.assertEqual(self.one(f"select string_agg(proname::text, ',' order by proname) from pg_proc where pronamespace = 'public'::regnamespace;"), "shout,touch")
+        self.assertEqual(self.one(f"select string_agg(relname || ':' || relkind, ',' order by relname) from pg_class where {public} and relkind in ('v', 'm');"),
+                         "mood_counts:m,owner_names:v,owner_pets:v")
+        self.assertEqual(self.one("select reloptions::text from pg_class where oid = 'public.owner_pets'::regclass;"), "{security_invoker=true}")
+        self.assertEqual(self.one("select count(*)::text || '|' || (select n from public.mood_counts where mood = 'calm')::text from public.owner_names;"), "3|1")
+        self.assertEqual(self.one("select string_agg(tgname || ':' || tgenabled, ',' order by tgname) from pg_trigger where not tgisinternal;"), "pets_touch:O,pets_touch_off:D")
+
+        # Sequences and defaults: new rows carry on after the restored ones, and the trigger fires.
+        self.assertEqual(self.one("insert into public.pets (owner_id) values (1) returning id::text || ':' || label;"), "8:none")
+        self.assertEqual(self.one("insert into public.owners (name) values ('Owner Four') returning id::text || ':' || mood::text || ':' || slug || ':' || (created is not null)::text;"),
+                         "4:calm:owner four:true")
+        self.assertEqual(self.one("select nextval('public.never_used_seq')::text || ',' || nextval('public.never_used_seq')::text;"), "1,3")
+        self.assertEqual(self.one("select pg_get_expr(adbin, adrelid) from pg_attrdef where adrelid = 'public.rate_things'::regclass;"), "0")
+        # The constraints hold (checked last: a refused insert still uses up a counter value).
+        self.assertEqual(self.refused("insert into public.pets (id, owner_id) values (900, 999);"), "23503")
+        self.assertEqual(self.refused("insert into public.owners (name) values ('');"), "23514")
+        self.assertEqual(self.refused("insert into public.owners (name) values ('Owner One');"), "23505")
+
+        # Row security, policies, grants.
+        self.assertEqual(self.one(f"select string_agg(relname || ':' || relforcerowsecurity::text, ',' order by relname) from pg_class where {public} and relkind = 'r' and relrowsecurity;"),
+                         "Mixed Case:true,owners:false,rate_things:false")
+        self.assertEqual(self.one("select string_agg(policyname || ':' || permissive || ':' || cmd || ':' || roles::text || ':' || qual, ',') from pg_policies where schemaname = 'public';"),
+                         "owners read:PERMISSIVE:SELECT:{authenticated}:(mood = 'calm'::mood)")
+        may = lambda checks: self.one("select concat_ws(',', " + ", ".join(f"{c}::text" for c in checks) + ");")
+        self.assertEqual(may(["has_table_privilege('service_role', 'public.owners', 'select')", "has_table_privilege('service_role', 'public.owners', 'update')",
+                              "has_table_privilege('service_role', 'public.owners', 'delete')", "has_table_privilege('anon', 'public.owners', 'select')",
+                              "has_table_privilege('service_role', 'public.pets', 'select')"]), "true,true,false,false,false")
+        self.assertEqual(may(["has_table_privilege('authenticated', 'public.owner_pets', 'select')", "has_table_privilege('anon', 'public.owner_pets', 'select')"]), "true,false")
+        self.assertEqual(may(["has_function_privilege('service_role', 'public.shout(text)', 'execute')", "has_function_privilege('anon', 'public.shout(text)', 'execute')",
+                              "has_function_privilege('anon', 'public.touch()', 'execute')"]), "true,false,true")
+        self.assertEqual(self.one(f"select count(*) from pg_namespace where nspname = '{rebuild.STAGE}';"), "0")
+
+        # A second restore into the same database is refused and changes nothing.
+        again = rebuild.restore(self.folder, self.pg, self.logs.append, create_roles=True)
+        self.assertEqual(again["result"], "refused")
+        self.assertIn("already has", again["reason"])
+        self.assertEqual(self.one("select count(*) from public.owners;"), "4")
+
+    def test_the_weekly_restore_makes_and_removes_its_own_database(self):
+        result = rebuild.drill_restore(self.folder, dict(os.environ), self.logs.append)
+        self.assertEqual((result["result"], len(result["failures"])), ("done", 2), self.logs)
+        self.assertEqual((self.admin.sql(f"select count(*) from pg_database where datname = '{rebuild.DRILL_DATABASE}';").strip().splitlines() or [""])[-1], "0")
 
 
 if __name__ == "__main__":

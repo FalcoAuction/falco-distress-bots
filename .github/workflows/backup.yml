@@ -5,11 +5,22 @@ name: Falco Weekly Database Backup
 # into the scratch Postgres below to prove it loads, and only then stores it
 # in the private db-backups storage bucket (src/bots/db_backup.py).
 #
-# This repository is public. Nothing from the export is uploaded as an
-# artifact, cached or printed: the job log holds table names and counts.
+# That bucket is inside the project it protects, so the run is also kept
+# off-site: packed, encrypted on this runner with the BACKUP_ARCHIVE_KEY
+# passphrase, and uploaded as an artifact for 90 days (the most GitHub
+# allows). The job then rebuilds a whole database from the run (tables,
+# keys, indexes, functions, views, row security, grants) in a second scratch
+# database and records what could and could not be rebuilt.
+#
+# This repository is public, and any signed-in GitHub user can download its
+# artifacts. The only thing ever uploaded is the encrypted file; nothing from
+# the export is cached or printed, and the job log holds object names and
+# counts. The passphrase is all that protects that file: keep it long.
 #
 # Safe while the pieces are missing: without the site's backup_manifest()
-# migration the run records "skipped" and ends green.
+# migration the run records "skipped" and ends green; without the
+# BACKUP_ARCHIVE_KEY secret the run is stored as before and its health row
+# says "no off-site copy: key not set".
 
 on:
   workflow_dispatch:
@@ -75,7 +86,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Prove the restore drill on invented rows
+      - name: Prove the restore drill and the full restore on invented rows
         id: selftest
         # No credentials in this step. If the drill itself is broken the
         # backup below still runs (its own drill decides whether anything is
@@ -83,16 +94,46 @@ jobs:
         continue-on-error: true
         env:
           BACKUP_DRILL_LIVE: "1"
-        run: python -m unittest tests.test_db_backup_live_pg -v
+        # The second file encrypts and decrypts invented rows with this runner's gpg.
+        run: python -m unittest tests.test_db_backup_live_pg tests.test_db_offsite -v
 
-      - name: Back up the database (export, restore drill, store)
+      - name: Back up the database (export, restore drill, store, encrypt, full restore)
+        id: backup
         env:
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          BACKUP_ARCHIVE_KEY: ${{ secrets.BACKUP_ARCHIVE_KEY }}
+          BACKUP_OFFSITE_DIR: ${{ runner.temp }}/falco-offsite
         run: python -m src.bots.db_backup
+
+      - name: Keep the encrypted copy off-site
+        id: offsite
+        # Only when the step above made one. It is already encrypted; this
+        # step never sees the passphrase or a plain file.
+        if: always() && steps.backup.outputs.offsite_file != ''
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: falco-db-backup-offsite
+          path: ${{ steps.backup.outputs.offsite_file }}
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Record where the off-site copy is
+        # Adds the upload's outcome to the health row and removes the file.
+        # Red when a copy was made and GitHub did not store it.
+        if: always() && steps.backup.outputs.offsite_file != ''
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          BACKUP_OFFSITE_DIR: ${{ runner.temp }}/falco-offsite
+          OFFSITE_UPLOAD_OUTCOME: ${{ steps.offsite.outcome }}
+          OFFSITE_ARTIFACT_ID: ${{ steps.offsite.outputs.artifact-id }}
+        run: python -m src.bots.db_backup offsite-confirm
 
       - name: Fail if the drill's own test failed
         if: steps.selftest.outcome == 'failure'
         run: |
-          echo "::error::The restore drill failed its test on invented rows; see that step."
+          echo "::error::The restore drill or the full restore failed its test on invented rows; see that step."
           exit 1
