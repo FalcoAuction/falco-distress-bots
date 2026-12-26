@@ -189,7 +189,7 @@ class LiveRestore(unittest.TestCase):
         # Tables, with their real column types, and their rows.
         counts = "|".join(self.one(f"select count(*) from public.{t};") for t in ("owners", "pets", "odd", '"Mixed Case"', "rate_things", "skipped_one"))
         self.assertEqual(counts, "3|7|1|2|0|0")
-        self.assertEqual(self.one("select string_agg(attname || ':' || atttypid::regtype::text || ':' || attnotnull::text || ':' || attidentity || ':' || attgenerated, ',' order by attnum) "
+        self.assertEqual(self.one("select string_agg(attname || ':' || atttypid::regtype::text || ':' || attnotnull::text || ':' || attidentity::text || ':' || attgenerated::text, ',' order by attnum) "
                                   "from pg_attribute where attrelid = 'public.owners'::regclass and attnum > 0;"),
                          "id:bigint:true:d:,name:text:true::,mood:mood:false::,created:timestamp with time zone:false::,slug:text:false::s")
         self.assertEqual(self.one("select string_agg(slug, ',' order by id) from public.owners;"), "owner one,owner two,owner three")
@@ -197,7 +197,7 @@ class LiveRestore(unittest.TestCase):
         self.assertEqual(self.one("select count(*) from pg_extension where extname = 'pgcrypto';"), "1")
 
         # Keys, constraints, indexes.
-        self.assertEqual(self.one("select string_agg(conname || ':' || contype, ',' order by conname) from pg_constraint "
+        self.assertEqual(self.one("select string_agg(conname || ':' || contype::text, ',' order by conname) from pg_constraint "
                                   "where connamespace = 'public'::regnamespace and contype in ('p', 'u', 'c', 'f');"),
                          "odd_pkey:p,owners_name_check:c,owners_name_key:u,owners_pkey:p,pets_owner_fk:f,pets_pkey:p,rate_things_pkey:p")
         self.assertEqual(self.one("select string_agg(indexname::text, ',' order by indexname) from pg_indexes where schemaname = 'public';"),
@@ -205,11 +205,11 @@ class LiveRestore(unittest.TestCase):
 
         # Functions, views, triggers.
         self.assertEqual(self.one(f"select string_agg(proname::text, ',' order by proname) from pg_proc where pronamespace = 'public'::regnamespace;"), "shout,touch")
-        self.assertEqual(self.one(f"select string_agg(relname || ':' || relkind, ',' order by relname) from pg_class where {public} and relkind in ('v', 'm');"),
+        self.assertEqual(self.one(f"select string_agg(relname || ':' || relkind::text, ',' order by relname) from pg_class where {public} and relkind in ('v', 'm');"),
                          "mood_counts:m,owner_names:v,owner_pets:v")
         self.assertEqual(self.one("select reloptions::text from pg_class where oid = 'public.owner_pets'::regclass;"), "{security_invoker=true}")
         self.assertEqual(self.one("select count(*)::text || '|' || (select n from public.mood_counts where mood = 'calm')::text from public.owner_names;"), "3|1")
-        self.assertEqual(self.one("select string_agg(tgname || ':' || tgenabled, ',' order by tgname) from pg_trigger where not tgisinternal;"), "pets_touch:O,pets_touch_off:D")
+        self.assertEqual(self.one("select string_agg(tgname || ':' || tgenabled::text, ',' order by tgname) from pg_trigger where not tgisinternal;"), "pets_touch:O,pets_touch_off:D")
 
         # Sequences and defaults: new rows carry on after the restored ones, and the trigger fires.
         self.assertEqual(self.one("insert into public.pets (owner_id) values (1) returning id::text || ':' || label;"), "8:none")
