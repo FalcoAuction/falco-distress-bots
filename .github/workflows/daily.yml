@@ -105,6 +105,9 @@ jobs:
       FALCO_ALERT_TO: ${{ secrets.FALCO_ALERT_TO }}
       # Last readable Hamilton parcel roll, used under its own date if a new one is broken.
       FALCO_SOURCE_COPY_DIR: data/source_copies
+      # Weekly healthy page capture for the repair kit (src.bots.page_capture).
+      # Set to "0" to turn it off.
+      FALCO_PAGE_CAPTURE: "1"
 
     steps:
       - name: Checkout repo
@@ -208,6 +211,13 @@ jobs:
           key: source-copies-${{ github.run_id }}
           restore-keys: source-copies-
 
+      - name: Plan the weekly healthy page capture
+        # On Wednesday's first run this asks the scrapers below to save the
+        # responses a few named bots receive anyway, in the runner's temp
+        # folder. No extra request is made. Every other run: nothing.
+        continue-on-error: true
+        run: python -m src.bots.page_capture plan
+
       - name: Run staging scrapers (-> homeowner_requests_staging)
         # Exits non-zero only when a critical bot (auto_promoter and the
         # chain feeding it) did not complete. Ordinary scraper failures
@@ -215,6 +225,16 @@ jobs:
         # step is deliberately NOT continue-on-error: a green check on a
         # run where the promoter never fired was the whole problem.
         run: python -m src.bots._run_new
+
+      - name: Store healthy page captures privately
+        # Saved pages name people and this repository is public: they go to
+        # the private page-captures storage bucket only, never to an artifact
+        # or a cache, and are removed from the runner here. Does nothing on a
+        # run that recorded nothing.
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 15
+        run: python -m src.bots.page_capture store
 
       - name: Save last good county file
         # Keyed by content: an unchanged file is not stored again.

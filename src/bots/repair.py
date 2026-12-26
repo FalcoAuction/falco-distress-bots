@@ -7,8 +7,10 @@ The first line takes the newest saved pages for the bot and the last saved
 pages its parser still read, runs the parser over both offline (replay.py),
 compares the shape of the pages with their words left out (_page_shape.py),
 names the likely cause from a fixed list, and writes a case folder. If no
-page is saved it says how to save one and stops. Nothing here reads a live
-source, writes to the database or edits a bot.
+page is saved it says how to save one and stops. When no healthy pages are on
+this machine it names the command that brings the ones the weekly capture
+stored (page_capture.py). Nothing here reads a live source, writes to the
+database or edits a bot.
 
 The second line is the gate a fix passes before the bot runs live: both sets
 of pages must parse, with at least the healthy row count less the tolerance,
@@ -50,6 +52,7 @@ TOLERANCE = 0.2            # a fixed parser may read this much under the healthy
 LOOK_BACK = 5              # older captures tried when looking for a healthy one
 MAX_PAGES = 60             # responses of one capture whose shape is read
 MAX_COPY_BYTES = 50 * 1024 * 1024
+FETCH = "python -m src.bots.page_capture fetch {bot}"       # healthy pages kept by the weekly capture (page_capture.py)
 PRIVATE = "PRIVATE. This folder can name real people. Never commit it, attach it or paste from it into a public place."
 
 SKELETON = '''"""Local only. Written by src.bots.repair for {bot}.
@@ -293,7 +296,9 @@ def build(args: argparse.Namespace, root: Path = REPO) -> int:
         if stopped(bot):
             raise SystemExit(f"no saved pages for {bot}, and it is a stopped source that is not read")
         raise SystemExit(f"no saved pages for {bot}. Save the page as it is now with:\n"
-                         f"  python -m src.bots.replay --bot {bot} --capture\nthen run this again.")
+                         f"  python -m src.bots.replay --bot {bot} --capture\n"
+                         f"then bring the last healthy pages the weekly capture stored, if it has any:\n"
+                         f"  {FETCH.format(bot=bot)}\nthen run this again.")
     else:
         newest = found[-1]
     stamp = datetime.now(timezone.utc)
@@ -362,6 +367,8 @@ def build(args: argparse.Namespace, root: Path = REPO) -> int:
     print(line("newest pages", newest, parsed_new))
     print(line("last healthy pages", healthy, parsed_old) if healthy else
           f"last healthy pages: none saved ({len(older)} older captures tried)")
+    if not healthy:
+        print(f"  the weekly capture may have stored healthy pages. Bring them here, then run this again: {FETCH.format(bot=bot)}")
     print(f"shape: {len(compared['pages'])} pages compared, {changed} changed"
           + (f", {compared['left_out']} left out" if compared["left_out"] else "")
           + f"; {len(gone)} of {len(mentions)} things the code names are not on the newest pages (best effort)")
