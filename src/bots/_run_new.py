@@ -95,6 +95,7 @@ from . import shelby_loan_value_bot
 from . import preforeclosure_review_bot
 from . import sale_date_watch_bot
 from . import foreclosure_results_bot
+from . import rank_learning_bot
 from . import rutherford_assessor_bot
 from . import montgomery_assessor_bot
 from . import hamilton_assessor_bot
@@ -381,6 +382,8 @@ NEW_BOTS = [
     # How past sales ended. Measurement only, so it gives way to all research
     # above it. Mostly waits: the Shelby Register asks for 30 s a request.
     ("foreclosure_results", foreclosure_results_bot.run),
+    # Mondays only, shadow only: which ranking signals matched recorded outcomes.
+    ("rank_learning", rank_learning_bot.run),
     # PAID, parked with the rest. Statewide; reads only rows the previous
     # run's final check cleared (trace_now), so it goes first.
     ("tracerfy_skip_trace", tracerfy_skip_trace_bot.run),
