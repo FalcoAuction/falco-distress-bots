@@ -450,45 +450,46 @@ class StoredRun:
         return sum(self.files.values())
 
 
-def ensure_private_bucket(rest: Rest) -> None:
+def ensure_private_bucket(rest: Rest, bucket: str = BUCKET) -> None:
     """Create the bucket private if it is missing, and refuse to go on unless
-    the server says it is private."""
+    the server says it is private. `bucket` is for page_capture.py, which
+    keeps its files apart from the backups."""
     def read() -> Any:
-        return rest.call("GET", f"/storage/v1/bucket/{BUCKET}")
+        return rest.call("GET", f"/storage/v1/bucket/{bucket}")
 
     res = read()
     # Storage answers a missing bucket with 404, or with 400 and "404" or
     # "NoSuchBucket" in the body (the first real run, 2026-12-25).
     code = error_code(res)
     if res.status_code == 404 or (res.status_code == 400 and (code.endswith(" 404") or "NoSuchBucket" in code or "not found" in code.lower())):
-        made = rest.call("POST", "/storage/v1/bucket", body={"id": BUCKET, "name": BUCKET, "public": False})
+        made = rest.call("POST", "/storage/v1/bucket", body={"id": bucket, "name": bucket, "public": False})
         if made.status_code not in (200, 201):
-            raise BackupError(f"the {BUCKET} bucket could not be created: {error_code(made)}")
+            raise BackupError(f"the {bucket} bucket could not be created: {error_code(made)}")
         res = read()
     if res.status_code != 200:
-        raise BackupError(f"the {BUCKET} bucket could not be read: {error_code(res)}")
+        raise BackupError(f"the {bucket} bucket could not be read: {error_code(res)}")
     try:
         public = json.loads(text_of(res)).get("public")
     except Exception:
         public = None
     if public is not False:
-        raise BackupError(f"the {BUCKET} bucket is not private; nothing was uploaded")
+        raise BackupError(f"the {bucket} bucket is not private; nothing was uploaded")
 
 
-def _list(rest: Rest, prefix: str) -> List[Dict[str, Any]]:
+def _list(rest: Rest, prefix: str, bucket: str = BUCKET) -> List[Dict[str, Any]]:
     found: List[Dict[str, Any]] = []
     for _ in range(100):
-        res = rest.call("POST", f"/storage/v1/object/list/{BUCKET}",
+        res = rest.call("POST", f"/storage/v1/object/list/{bucket}",
                         body={"prefix": prefix, "limit": 1000, "offset": len(found), "sortBy": {"column": "name", "order": "asc"}})
         if res.status_code != 200:
-            raise BackupError(f"the {BUCKET} bucket could not be listed: {error_code(res)}")
+            raise BackupError(f"the {bucket} bucket could not be listed: {error_code(res)}")
         page = json.loads(text_of(res))
         if not isinstance(page, list):
-            raise BackupError(f"the {BUCKET} bucket could not be listed")
+            raise BackupError(f"the {bucket} bucket could not be listed")
         found.extend(page)
         if len(page) < 1000:
             return found
-    raise BackupError(f"the {BUCKET} bucket holds more files than expected")
+    raise BackupError(f"the {bucket} bucket holds more files than expected")
 
 
 def _size(entry: Dict[str, Any]) -> int:

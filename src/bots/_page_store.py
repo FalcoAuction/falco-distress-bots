@@ -12,6 +12,11 @@ are never written. A request that carried a credential (an auth or key
 header, a key or token in the URL, a password field) is not kept at all, only
 the fact that it was made.
 
+One exception to "off in a job": the weekly healthy capture (page_capture.py)
+names a few bots and a folder outside the checkout for a single run. Their
+pages are saved there, one folder a bot, moved to a private storage bucket by
+the same job and removed. Nothing is saved for any other bot in that run.
+
 No imports from the rest of the package: replay loads this file by path while
 an older version of the package is running.
 """
@@ -35,10 +40,14 @@ from urllib.parse import parse_qsl, urlsplit
 import requests
 
 ENV = "FALCO_RECORD_PAGES"
-HOME = Path(__file__).resolve().parents[2] / "data" / "page_replay"
+CHECKOUT = Path(__file__).resolve().parents[2]
+HOME = CHECKOUT / "data" / "page_replay"
 MAX_RESPONSE_BYTES = 25 * 1024 * 1024
 MAX_TOTAL_BYTES = 500 * 1024 * 1024
 MAX_AGE_DAYS = 30
+CAPTURE_BOTS_ENV = "FALCO_PAGE_CAPTURE_BOTS"     # comma list, set by page_capture.py
+CAPTURE_DIR_ENV = "FALCO_PAGE_CAPTURE_DIR"
+CAPTURE_BOT_BYTES = 5 * 1024 * 1024              # one bot's weekly capture; past it the capture is not kept
 
 STAMP = "%Y%m%dT%H%M%SZ"
 CAPTURE_NAME = re.compile(r"^(\d{8}T\d{6}Z)-\d+$")
@@ -50,10 +59,21 @@ SECRET_NAME = re.compile(
 log = logging.getLogger("bot.page_store")
 _busy = threading.local()
 _open: Optional["Capture"] = None
+_weekly: Dict[tuple, "Capture"] = {}
+
+
+def capture_bots() -> frozenset:
+    """Bots whose pages this run saves for the weekly healthy capture. Empty
+    unless both variables are set and the folder is outside this checkout:
+    a job may cache or upload paths under the checkout, never its temp folder."""
+    folder = os.environ.get(CAPTURE_DIR_ENV) or ""
+    if not folder or CHECKOUT in (Path(folder).resolve(), *Path(folder).resolve().parents):
+        return frozenset()
+    return frozenset(n for n in (os.environ.get(CAPTURE_BOTS_ENV) or "").split(",") if re.fullmatch(r"[a-z0-9_]+", n))
 
 
 def enabled() -> bool:
-    return os.environ.get(ENV) == "1" and os.environ.get("GITHUB_ACTIONS") != "true"
+    return bool(capture_bots()) or (os.environ.get(ENV) == "1" and os.environ.get("GITHUB_ACTIONS") != "true")
 
 
 def request_key(method: str, url: str, body: Any, follow: bool) -> str:
@@ -85,8 +105,8 @@ def has_credential(url: str, headers: Any = None, body: Any = None) -> bool:
 class Capture:
     """One run's saved pages: a folder of small gzip files."""
 
-    def __init__(self, folder: Path, used: int):
-        self.folder, self.used = folder, used
+    def __init__(self, folder: Path, used: int, limit: Optional[int] = None):
+        self.folder, self.used, self.limit = folder, used, limit
         self.count: Dict[str, int] = {}
         self.lock = threading.Lock()
 
@@ -118,7 +138,7 @@ class Capture:
                          content=base64.b64encode(content).decode("ascii"))
         data = gzip.compress(json.dumps(entry).encode("utf-8"), 6)
         with self.lock:
-            if not entry.get("skipped") and self.used + len(data) > MAX_TOTAL_BYTES:
+            if not entry.get("skipped") and self.used + len(data) > (self.limit or MAX_TOTAL_BYTES):
                 entry = {"method": request.method, "url": url, "skipped": "folder full"}
                 data = gzip.compress(json.dumps(entry).encode("utf-8"))
             # The same request again in one run (a form step, a retry) keeps its place in line.
@@ -164,6 +184,16 @@ def start(now: Optional[datetime] = None) -> Capture:
     return Capture(folder, sum(size for _, size in kept))
 
 
+def weekly_capture(bot: str) -> Capture:
+    """This run's folder for one bot of the weekly healthy capture."""
+    key = (os.environ[CAPTURE_DIR_ENV], bot)
+    if key not in _weekly:
+        folder = Path(key[0]) / bot / f"{datetime.now(timezone.utc).strftime(STAMP)}-{os.getpid()}"
+        folder.mkdir(parents=True, exist_ok=True)
+        _weekly[key] = Capture(folder, 0, CAPTURE_BOT_BYTES)
+    return _weekly[key]
+
+
 def recorded(session: Any) -> Any:
     """`session`, saving what it reads when recording is on. The session is
     returned untouched otherwise. A page that cannot be saved never stops a bot."""
@@ -177,6 +207,9 @@ def recorded(session: Any) -> Any:
         global _open
         follow = kwargs.get("allow_redirects", True)
         bot = getattr(session, "falco_bot", "")
+        weekly = capture_bots()
+        if weekly and bot not in weekly:
+            return inner(request, **kwargs)       # the weekly capture names its bots; this is not one
         result: Dict[str, Any] = {}
         _busy.on = True
         try:
@@ -190,8 +223,11 @@ def recorded(session: Any) -> Any:
             _busy.on = False
             if result:
                 try:
-                    _open = _open or start()
-                    _open.save(request, follow, bot, **result)
+                    if weekly:
+                        weekly_capture(bot).save(request, follow, bot, **result)
+                    else:
+                        _open = _open or start()
+                        _open.save(request, follow, bot, **result)
                 except (OSError, ValueError, TypeError) as exc:
                     log.warning("page not saved (%s)", type(exc).__name__)
 

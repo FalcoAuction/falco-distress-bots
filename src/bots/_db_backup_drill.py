@@ -9,7 +9,8 @@ with what the export counted. Any difference fails the run.
 What it proves: the files are whole (sha256), every row parses, every value
 fits its column's type, and no row was lost or doubled on the way through the
 files. What it does not do: rebuild indexes, constraints, views, functions or
-row security. Those are text in the manifest's schema snapshot.
+row security. Those are text in the manifest's schema snapshot, and the full
+restore in _db_restore.py rebuilds them.
 
 It drives psql, which the GitHub runner has; this repo has no Postgres driver.
 psql is told to print only error codes, and its output is never echoed: a
@@ -71,11 +72,12 @@ def load_sql(table: Dict[str, Any]) -> str:
             f"truncate {STAGE}.lines;")
 
 
-def check_sql(table: Dict[str, Any], timezone: str) -> str:
+def check_sql(table: Dict[str, Any], timezone: str, schema: str = SCHEMA) -> str:
     """One line: the row count, and for a keyed table the same key checksum
     _db_backup.key_part adds up during the export. The session's time zone is
-    set to the export's so a timestamp key prints with the same offset."""
-    target = f"{SCHEMA}.{ident(str(table['name']))}"
+    set to the export's so a timestamp key prints with the same offset.
+    `schema` is where the table was restored (the full restore uses public)."""
+    target = f"{schema}.{ident(str(table['name']))}"
     key = table.get("key") or []
     if not key:
         return f"select count(*)::text || '|' from {target};"
