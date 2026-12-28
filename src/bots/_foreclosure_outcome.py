@@ -10,6 +10,10 @@ Pure rules, no network and no database:
   * Lender or third party is read from the printed grantee and nothing else.
     A name that could be either ("... Capital Trust") stays unclear.
   * No deed found is "unknown". Never "not sold", never "cancelled".
+  * Once the last check has read the county's own record and it holds no deed
+    from the sale date on, the row says so: "no_sale_recorded". That is what
+    the record shows, not why. Postponed, cancelled and reinstated all look
+    the same from here, and so does a deed not recorded yet.
 """
 
 from __future__ import annotations
@@ -24,6 +28,19 @@ from ._preforeclosure_review import names_agree
 # six weeks after a sale and assessors post them later still.
 CHECK_DAYS = (10, 21, 35, 50, 70, 95, 120)
 SOLD = ("sold_lender", "sold_third_party", "sold_buyer_unclear")
+# No deed from the sale date on, in a record read after the last check day.
+NO_SALE = "no_sale_recorded"
+# The one reason that can become NO_SALE: written only by the last check, and
+# only when the county answered and nothing held the parcel match back.
+NO_SALE_REASON = "no_deed_found"
+# A deed dated on or after the sale that proves nothing (no names to compare,
+# or the owner deeding to the same name). Something was recorded, so the row
+# can never read "no sale recorded".
+LATER_DEED = "later_deed_unclear"
+# Readers that ask the county's own record on the day of the check. Hamilton
+# and the Comptroller counties are read from a file saved earlier, so their
+# last check cannot show the record as it stood that day; they stay unknown.
+LIVE_READERS = ("shelby", "davidson", "rutherford")
 
 _LENDER = re.compile(
     r"\b(BANK|BANCORP|MORTGAGE|MTG|LENDING|LOANS?|SERVICING|SAVINGS|CREDIT UNION|FSB|BACKED SECURITIES|SECURITIES|"
@@ -136,8 +153,27 @@ def checked(row: Dict[str, Any], answer: Dict[str, Any], owner: Any, today: date
     if result:
         return {**row, **result, "open": False, "next_check_on": None}
     following = next_check(row["sale_date"], today)
-    return {**row, "outcome": "unknown", "reason": answer.get("hold") or ("no_deed_yet" if following else "no_deed_found"),
-            "open": following is not None, "next_check_on": following}
+    deed = answer.get("deed") or {}
+    # Kept from check to check: Shelby's later checks do not read back to the sale.
+    later = (deed.get("deed_date") or deed.get("recorded_on") or "") >= row["sale_date"] or row.get("reason") == LATER_DEED
+    reason = answer.get("hold") or (LATER_DEED if later else "no_deed_yet" if following else NO_SALE_REASON)
+    return {**row, "outcome": "unknown", "reason": reason, "open": following is not None, "next_check_on": following}
+
+
+def no_sale_on_record(row: Dict[str, Any], reader: Any, today: date) -> bool:
+    """True when a row may read NO_SALE: the checks have ended, the last one
+    read a live county record on or after the last check day, and it left the
+    plain "no deed" reason with no result. A hold, an unread source, a row
+    never checked or an unclear later deed all keep their own reason."""
+    if row.get("outcome") != "unknown" or row.get("reason") != NO_SALE_REASON or row.get("open") or row.get("next_check_on"):
+        return False
+    if reader not in LIVE_READERS or any(row.get(k) for k in ("buyer", "deed_date", "recorded_on", "evidence_ref")):
+        return False
+    try:
+        last = (date.fromisoformat(str(row.get("sale_date"))[:10]) + timedelta(days=CHECK_DAYS[-1])).isoformat()
+    except ValueError:
+        return False
+    return last <= str(row.get("last_checked_on") or "")[:10] <= today.isoformat()
 
 
 def lead_check(deed: Dict[str, Any], leads: list) -> tuple:

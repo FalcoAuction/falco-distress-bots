@@ -29,6 +29,11 @@ Outcome tiers (recorded facts only)
   good_owner_acted  the sale was cancelled, postponed or moved later after
                     the lead was first ranked, and no deed to the lender
                     appeared in the whole window: the owner was doing something
+  no_sale_recorded  the results tracker read the county record after its
+                    last check and found no deed. Why is not known (postponed,
+                    cancelled, reinstated, or not recorded yet), so it is its
+                    own tier and is not good_owner_acted. Counted apart from
+                    the good and bad rate unless NO_SALE_COUNTS_AS_GOOD is set.
   bad_lender        the house went back to the lender
   bad_rejected      rejected in review, for a reason other than housekeeping
   bad_past_when_ranked  the sale date was already behind us when first ranked
@@ -83,6 +88,10 @@ SHOWN_BUCKETS = 8
 PREDICTS, FLAT, TOO_FEW = "predicts", "does not predict", "too few to say"
 GOOD = ("good_contact", "good_sold", "good_owner_acted", "good_lane_ending")
 BAD = ("bad_lender", "bad_rejected", "bad_past_when_ranked", "bad_lane_ending")
+NO_SALE = "no_sale_recorded"       # the tier, and foreclosure_results' outcome of the same name
+# False: the tier is reported on its own and stays out of the good and bad
+# rate. True: it is rated as good. The cause is unknown, so the default is off.
+NO_SALE_COUNTS_AS_GOOD = False
 NOT_COUNTED = ("sale_ahead", "window_open", "no_recorded_outcome")
 DECIDED_RESULTS = ("sold_lender", "sold_third_party", "sold_buyer_unclear", "ownership_changed")
 CONTACT_OUTCOMES = ("connected", "booked", "callback_requested")
@@ -208,7 +217,9 @@ def classify(lead: Dict[str, Any], today: date) -> str:
         return "good_sold" if kind == "third_party" else "bad_lender" if kind == "lender" else "no_recorded_outcome"
     if result == "sold_buyer_unclear":
         return "no_recorded_outcome"
-    return "good_owner_acted" if owner_acted(lead) else "no_recorded_outcome"
+    if owner_acted(lead):
+        return "good_owner_acted"
+    return NO_SALE if result == NO_SALE else "no_recorded_outcome"
 
 
 # ── signals ──────────────────────────────────────────────────────────────
@@ -334,6 +345,8 @@ def analyze(leads: Iterable[Dict[str, Any]], today: date, unread: Iterable[str] 
     for lead in once.values():
         tier = classify(lead, today)
         tiers[tier] = tiers.get(tier, 0) + 1
+        if tier == NO_SALE and NO_SALE_COUNTS_AS_GOOD:
+            tier = GOOD[0]      # rated as good from here on; the count above stays its own
         lane = _label(lead.get("lane"), r"[a-z][a-z_]*", 20)
         if lane:
             cell = lanes.setdefault(lane, [0, 0, 0])
@@ -379,6 +392,10 @@ def analyze(leads: Iterable[Dict[str, Any]], today: date, unread: Iterable[str] 
         not_judged.append("fit weights for estates, tax sales and code cases: no lane outcome rows were read")
     if tiers.get("no_recorded_outcome"):
         not_judged.append(f"{tiers['no_recorded_outcome']} leads finished their window with no recorded outcome: left out, never read as bad")
+    if tiers.get(NO_SALE):
+        not_judged.append(f"{tiers[NO_SALE]} leads ended with no completed sale on record after the sale date, cause not known: "
+                          + ("rated as good (NO_SALE_COUNTS_AS_GOOD is on)" if NO_SALE_COUNTS_AS_GOOD
+                             else "reported on their own, not in the good or bad rate"))
     for name in SIGNALS:
         if signals[name]["verdict"] == TOO_FEW:
             not_judged.append(f"{name}: {signals[name]['why']}")

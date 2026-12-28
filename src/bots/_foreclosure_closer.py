@@ -1,5 +1,9 @@
 """A second look at results still "unknown", from records already held.
 
+Rows marked "no_sale_recorded" are looked at too: the county record held no
+deed when the checks ended, and a deed listed since still closes the row as a
+sale.
+
 The county check in foreclosure_results asks one county record per lead and
 stops about 120 days after the sale. This reads nothing new. It closes a row
 only from two things the pipeline already wrote:
