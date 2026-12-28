@@ -17,6 +17,8 @@ exist, or without credentials, it does nothing and says why.
 
 What it reads, all of it thin and by key:
   * foreclosure_results whose sale date has passed, in pages by primary key
+  * lane_outcomes (estates, tax sales, code cases), six small columns in pages
+    by primary key; when the table is missing the report says so and goes on
   * only for leads whose outcome window has closed: their sale_date_events,
     four light staging columns by primary key, and their own row on the list
     of their first ranked day
@@ -55,6 +57,7 @@ RUN_SECONDS = 240
 
 RESULTS, EVENTS, RANKED, STAGING, CALLS, HEALTH = ("foreclosure_results", "sale_date_events", "lead_opportunities",
                                                    "homeowner_requests_staging", "crm_calls", "bot_run_health")
+LANES = "lane_outcomes"     # estates, tax sales and code cases (lane_outcomes_bot)
 
 
 class _Late(Exception):
@@ -146,10 +149,8 @@ def collect(reader: _Reader, today: date) -> Tuple[List[Dict[str, Any]], List[st
     # Everything below is read only for leads old enough to be rated.
     cutoff = (today - timedelta(days=rl.RESULT_DAYS)).isoformat()
     done = {l["key"]: l for l in leads if str(l["sale_date"] or "9") < cutoff}
+    sale_ids = sorted(done)
     unread: List[str] = []
-    if not done:
-        return leads, unread
-    ids = sorted(done)
 
     def optional(what: str, step) -> None:
         try:
@@ -159,8 +160,28 @@ def collect(reader: _Reader, today: date) -> Tuple[List[Dict[str, Any]], List[st
         except Exception as exc:  # noqa: BLE001
             unread.append(f"{what} ({'not available yet' if missing_table(exc) else type(exc).__name__})")
 
+    def lanes() -> None:
+        # A lead already tracked as a foreclosure keeps that record.
+        have = {l["key"] for l in leads}
+        for r in reader.keyset(lambda: client.table(LANES).select(
+                "staging_id,lane,bot_source,county,first_ranked_on,outcome_class"), "staging_id", MAX_PAGES):
+            if r["staging_id"] in have:
+                continue
+            lead = {"key": r["staging_id"], "lane": r.get("lane"), "lane_class": r.get("outcome_class"),
+                    "bot_source": r.get("bot_source"), "county": r.get("county"), "first_ranked_on": r.get("first_ranked_on"),
+                    "first_sale_date": None, "sale_date": None, "moved_count": 0, "result": None, "open": False,
+                    "buyer_kind": None, "has_reader": True, "events": [], "contact": None, "ranked": None, "now": {}}
+            leads.append(lead)
+            if str(lead["first_ranked_on"] or "9") < cutoff:
+                done[lead["key"]] = lead
+
+    optional("lane outcomes, so estates, tax sales and code cases are not counted", lanes)
+    if not done:
+        return leads, unread
+    ids = sorted(done)
+
     def events() -> None:
-        for e in reader.by_ids(lambda: client.table(EVENTS).select("staging_id,kind,old_date,new_date,seen_at"), "staging_id", ids):
+        for e in reader.by_ids(lambda: client.table(EVENTS).select("staging_id,kind,old_date,new_date,seen_at"), "staging_id", sale_ids):
             try:
                 seen = central_day(datetime.fromisoformat(str(e["seen_at"]).replace("Z", "+00:00"))).isoformat()
             except (KeyError, ValueError):

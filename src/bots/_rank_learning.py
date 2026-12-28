@@ -7,10 +7,11 @@ signals, against outcomes the system has recorded since. It changes nothing:
 it returns counts, verdicts and what a nudged score would do to the top 25.
 
 Who is counted
-  Only ranked foreclosure leads with a sale date: foreclosure_results is the
-  one table that records how a ranked lead ended. Estates, tax sales, court
-  sales, code cases and bankruptcy leads have no recorded ending, so their
-  fit weights cannot be judged here and the report says so.
+  Ranked foreclosure leads with a sale date, from foreclosure_results, and
+  ranked estate, tax sale and code case leads, from lane_outcomes (see
+  _lane_outcomes for what each lane can and cannot record). Court sales and
+  bankruptcy leads have no recorded ending, so their fit weights cannot be
+  judged here and the report says so.
   A lead counts once, by its first ranked day, with the score parts stored on
   that day. A lead counts only when its outcome window has fully passed: the
   last known sale date is more than RESULT_DAYS behind us and the results
@@ -31,6 +32,13 @@ Outcome tiers (recorded facts only)
   bad_lender        the house went back to the lender
   bad_rejected      rejected in review, for a reason other than housekeeping
   bad_past_when_ranked  the sale date was already behind us when first ranked
+  A lane lead (estate, tax sale, code case) has no sale date. Its window
+  closes RESULT_DAYS after its first ranked day; contact and rejection are
+  read the same way, and its recorded ending adds two tiers:
+  good_lane_ending  lane_outcomes classes the ending good
+  bad_lane_ending   lane_outcomes classes the ending bad
+  An ending classed neutral or unknown is left out like any other.
+
   left out          no deed found, buyer unclear, a listing that only left a
                     list, housekeeping rejections (republished notice, sale
                     passed). Absence is never read as an outcome. A promoted
@@ -73,8 +81,8 @@ TOP = 25
 SHOWN_BUCKETS = 8
 
 PREDICTS, FLAT, TOO_FEW = "predicts", "does not predict", "too few to say"
-GOOD = ("good_contact", "good_sold", "good_owner_acted")
-BAD = ("bad_lender", "bad_rejected", "bad_past_when_ranked")
+GOOD = ("good_contact", "good_sold", "good_owner_acted", "good_lane_ending")
+BAD = ("bad_lender", "bad_rejected", "bad_past_when_ranked", "bad_lane_ending")
 NOT_COUNTED = ("sale_ahead", "window_open", "no_recorded_outcome")
 DECIDED_RESULTS = ("sold_lender", "sold_third_party", "sold_buyer_unclear", "ownership_changed")
 CONTACT_OUTCOMES = ("connected", "booked", "callback_requested")
@@ -103,7 +111,7 @@ FORECLOSURE_LINE = ("line 187: THEN CASE WHEN g.trustee_sale_date IS NOT NULL AN
 SCORE_LINE = "line 229: round(expected_fee * fit, 2)"
 
 ALWAYS_UNJUDGED = (
-    "fit weights for estates, court sales, tax sales, code cases and bankruptcy leads: no table records how those ended",
+    "fit weights for court sales and bankruptcy leads: no table records how those ended",
     "expected_fee: it is property_value times a constant, so it is judged as property_value",
     "rank and score: left out on purpose, they would grade themselves",
     "a house advertised again under a new notice is a second record and may count twice",
@@ -156,8 +164,26 @@ def owner_acted(lead: Dict[str, Any]) -> bool:
     return isinstance(lead.get("moved_count"), int) and lead["moved_count"] > 0
 
 
+def classify_lane(lead: Dict[str, Any], today: date) -> str:
+    """The tier of an estate, tax sale or code case lead. Only 'good' and
+    'bad' from lane_outcomes count; anything else is left out, never bad."""
+    first = _day(lead.get("first_ranked_on"))
+    if first is None:
+        return "no_recorded_outcome"
+    # The same wait as a foreclosure, so quick endings are not favored.
+    if first + timedelta(days=RESULT_DAYS) >= today:
+        return "window_open"
+    if lead.get("contact") is True:
+        return "good_contact"
+    if lead.get("review") == "rejected" and not HOUSEKEEPING.search(str(lead.get("rejection_reason") or "")):
+        return "bad_rejected"
+    return {"good": "good_lane_ending", "bad": "bad_lane_ending"}.get(lead.get("lane_class"), "no_recorded_outcome")
+
+
 def classify(lead: Dict[str, Any], today: date) -> str:
     """The tier of one lead. See the module docstring for each."""
+    if lead.get("lane"):
+        return classify_lane(lead, today)
     last = last_sale_day(lead)
     if last is None:
         return "no_recorded_outcome"
@@ -278,6 +304,9 @@ def _shown(buckets: Dict[str, List[int]]) -> Dict[str, List[Any]]:
 def analyze(leads: Iterable[Dict[str, Any]], today: date, unread: Iterable[str] = ()) -> Dict[str, Any]:
     """Counts, verdicts and the list of things that could not be judged.
 
+    A lane lead also carries lane and lane_class (from lane_outcomes) and has
+    no sale dates.
+
     leads: one dict per tracked lead: key (used only to count a lead once,
     never returned), first_ranked_on, first_sale_date, sale_date, moved_count,
     result, open, buyer_kind, has_reader, bot_source, county, events
@@ -301,13 +330,20 @@ def analyze(leads: Iterable[Dict[str, Any]], today: date, unread: Iterable[str] 
     early: Dict[str, int] = {}
     counts = {name: {} for name in SIGNALS}
     rated = good = no_reader = no_history = finishing = 0
+    lanes: Dict[str, List[int]] = {}       # lane -> [good, rated, tracked]
     for lead in once.values():
         tier = classify(lead, today)
         tiers[tier] = tiers.get(tier, 0) + 1
+        lane = _label(lead.get("lane"), r"[a-z][a-z_]*", 20)
+        if lane:
+            cell = lanes.setdefault(lane, [0, 0, 0])
+            cell[0] += tier in GOOD
+            cell[1] += tier in GOOD + BAD
+            cell[2] += 1
         if tier == "window_open":
             result = lead.get("result") if lead.get("result") in DECIDED_RESULTS else "still_being_checked"
             early[result] = early.get(result, 0) + 1
-            last = last_sale_day(lead)
+            last = last_sale_day(lead) or _day(lead.get("first_ranked_on") if lane else None)
             if last and last + timedelta(days=RESULT_DAYS) < today + timedelta(days=30):
                 finishing += 1
         if tier not in GOOD + BAD:
@@ -336,6 +372,11 @@ def analyze(leads: Iterable[Dict[str, Any]], today: date, unread: Iterable[str] 
         not_judged.append(f"{no_reader} leads in counties with no county record reader: a lender result can never be recorded there")
     if no_history:
         not_judged.append(f"{no_history} rated leads had no list row on their first ranked day: value, fit and days to sale unknown for them")
+    if lanes:
+        not_judged.append("estate, tax sale and code case leads are rated by their own lane's endings, so good and bad "
+                          "do not mean the same thing across lanes: compare groups inside one lane")
+    else:
+        not_judged.append("fit weights for estates, tax sales and code cases: no lane outcome rows were read")
     if tiers.get("no_recorded_outcome"):
         not_judged.append(f"{tiers['no_recorded_outcome']} leads finished their window with no recorded outcome: left out, never read as bad")
     for name in SIGNALS:
@@ -353,6 +394,7 @@ def analyze(leads: Iterable[Dict[str, Any]], today: date, unread: Iterable[str] 
         "cohort": {"tracked": len(once), "repeats_dropped": repeats, "rated": rated, "good": good, "bad": rated - good,
                    "finishing_in_30_days": finishing},
         "tiers": dict(sorted(tiers.items())),
+        "lanes": {k: {"good": g, "rated": n, "tracked": t} for k, (g, n, t) in sorted(lanes.items())},
         "early_not_used": dict(sorted(early.items())),
         "signals": signals,
         "suggest": suggestions(signals),
@@ -430,8 +472,10 @@ def render(notes: Dict[str, Any]) -> str:
     lines = [notes["headline"], ""]
     c = notes["cohort"]
     lines.append(f"As of {notes['as_of']}. Shadow only: nothing here changes the ranking.")
-    lines.append(f"Tracked foreclosure leads read: {c['tracked']}. Rated: {c['rated']}. "
+    lines.append(f"Tracked leads read: {c['tracked']}. Rated: {c['rated']}. "
                  f"Finishing their window in the next 30 days: {c['finishing_in_30_days']}.")
+    for lane, n in (notes.get("lanes") or {}).items():
+        lines.append(f"  {lane} leads from lane outcomes: {n['tracked']} tracked, {n['rated']} rated, {n['good']} good.")
     lines += ["", "Outcomes by tier (a lead counts once):"]
     lines += [f"  {tier}: {n}" for tier, n in notes["tiers"].items()] or ["  none"]
     if notes["early_not_used"]:
