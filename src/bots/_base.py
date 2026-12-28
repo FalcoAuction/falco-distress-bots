@@ -711,6 +711,12 @@ class BotBase:
         if timing and finished_at is not None:
             # Added here, not in run(), so bots with their own run() carry it too.
             notes = {**(notes or {}), "timing": timing}
+        from ._slim_read import SCAN_STATS
+        scan = SCAN_STATS.get(self.name)
+        if scan and finished_at is not None:
+            # How far a rotating scanner has walked the staging table, for
+            # the coverage card on the CRM's Data health page. Ids and counts.
+            notes = {**(notes or {}), "scan": {**scan, "written": staged_count}}
         if notes is not None:
             row["notes"] = notes
         try:

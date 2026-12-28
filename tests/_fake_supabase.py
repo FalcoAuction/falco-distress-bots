@@ -2,7 +2,7 @@
 
 Implements the PostgREST pieces the bots use: select lists with aliases and
 JSON paths ("alias:raw_payload->key->>field"), eq / neq / in_ / is_ / not_.is_ / or_
-/ gt / gte / lt / lte, select(count="exact"), order by one column, range and limit, update with filters, and
+/ gt / gte / lt / lte, select(count="exact"), order by one or more columns, range and limit, update with filters, and
 rpc("apply_staging_enrichment"). Every executed read is recorded in
 `client.reads` as {"table", "select", "filters", "rows", "ids"} so a test can
 assert what a bot asked for.
@@ -135,7 +135,10 @@ class Query:
                          lambda r: json.dumps(_path(r, column), separators=(",", ":")) == value)
 
     def order(self, column, desc=False, **_):
-        self.order_by, self.desc = column, desc
+        # The first column is the one tests look at; a second order() call
+        # breaks ties, as PostgREST does.
+        self.orders = getattr(self, "orders", []) + [column]
+        self.order_by, self.desc = self.orders[0], desc
         return self
 
     def range(self, start, end):
@@ -158,7 +161,7 @@ class Query:
             return _Result([])
         total = len(rows) if getattr(self, "count", None) == "exact" else None
         if self.order_by:
-            rows.sort(key=lambda r: (_path(r, self.order_by) is None, _path(r, self.order_by)), reverse=self.desc)
+            rows.sort(key=lambda r: [(_path(r, c) is None, _path(r, c)) for c in self.orders], reverse=self.desc)
         if self.window:
             rows = rows[self.window[0]:self.window[1]]
         rows = rows[:self.client.max_rows]
