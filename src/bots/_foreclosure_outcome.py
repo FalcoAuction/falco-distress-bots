@@ -48,7 +48,9 @@ def decide(deed: Optional[Dict[str, Any]], sale_date: str, owner: Any = None) ->
 
     deed: trustee_deed (bool, the county's own label), buyer, price,
     deed_date, recorded_on, source, ref, and label_shared_with_trusts where
-    the county's label also covers a family trust's trustee.
+    the county's label also covers a family trust's trustee. buyer_kind
+    stands in for the printed grantee where only its kind was kept
+    (trustee_deeds); such a deed can be a sale and nothing weaker.
     """
     if not deed:
         return None
@@ -57,7 +59,8 @@ def decide(deed: Optional[Dict[str, Any]], sale_date: str, owner: Any = None) ->
         return None
     buyer = re.sub(r"\s+", " ", str(deed.get("buyer") or "")).strip() or None
     price = deed.get("price") if (deed.get("price") or 0) > 0 else None
-    kind = buyer_kind(buyer)
+    kept = deed.get("buyer_kind")
+    kind = kept if kept in ("lender", "third_party", "unclear") else buyer_kind(buyer)
     # Some counties give a family trust's own trustee the same label. A lender
     # taking the house settles it; otherwise the deed must print a price and,
     # where the label is shared, the advertised owner must not be a trust.
