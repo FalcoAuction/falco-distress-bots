@@ -457,6 +457,194 @@ def shadow(rows: List[Dict[str, Any]], suggest: List[Dict[str, Any]], ranked_on:
     return out
 
 
+# ── operator verdicts on Today's picks ───────────────────────────────────
+#
+# A second, faster reading, kept apart from the outcome tiers above. The
+# operator marks each of Today's five as worked, no time or wrong
+# (crm_today_feedback, site migration 20261228000100). That is a person's
+# judgment of the pick on the day, not what happened to the house, and the
+# five were themselves chosen by the ranking, so nothing here says how the
+# leads that were never shown would have been judged. It is reported and
+# nothing else: no suggestion and no shadow nudge is ever made from it.
+
+PICK_WINDOW_DAYS = 120       # verdicts older than this are not read
+PICK_MIN_GROUP = 12          # judged leads a group needs before it is compared
+PICK_MIN_SIGNAL = 40         # judged leads a signal needs before any verdict
+PICK_SOLID_GROUP = 40        # per group, before "does not separate" may be said
+PICK_SEPARATES, PICK_FLAT = "separates good picks from wrong picks", "does not separate them"
+GOOD_PICKS, WRONG_PICK = ("worked", "no_time"), "wrong"
+PICK_REASONS = ("already_handled", "bad_value", "owner_unreachable", "not_an_opportunity", "wrong_record", "other")
+# The card's own snapshot columns and the only values each may show.
+PICK_SNAPSHOT: Dict[str, Tuple[str, ...]] = {
+    "sale_window": ("in_window", "later", "none", "too_close"),
+    "proof": ("owner_and_address", "owner_only", "address_only", "neither"),
+    "value_flag": ("sound", "flagged", "none"),
+    "next_action": ("confirm_owner", "confirm_address", "pull_notice", "check_value", "follow_firm", "call_owner", "route_firm"),
+}
+# From the ranked list row of the card's ranked day, then from the card itself.
+PICK_SIGNALS = ("fit_label", "distress_type", "property_value", "days_to_sale", "county", "source",
+                "card_position", "card_rank") + tuple(PICK_SNAPSHOT)
+PICK_CAVEATS = (
+    "This measures the operator's judgment of the pick, not what happened to the house.",
+    "The leads shown to the operator were chosen by the ranking, so this says nothing about leads it never showed.",
+    "One operator, up to five a day. It is reported only: it never changes the ranking or the shadow score.",
+)
+
+
+def _whole(value: Any) -> Optional[int]:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def latest_verdicts(rows: Iterable[Dict[str, Any]]) -> Tuple[Dict[Any, Dict[str, Any]], int, int]:
+    """(lead -> the verdict row that counts, rows read, lead-days). The newest
+    row for a lead on a day is that day's verdict, and a lead judged on
+    several days counts once, by its newest day, so a lead put off day after
+    day is not counted as many good picks."""
+    kept: Dict[Any, Dict[str, Any]] = {}
+    days = set()
+    read = 0
+    for row in rows:
+        lead, day = row.get("lead_id"), _day(row.get("day"))
+        if lead is None or day is None:
+            continue
+        read += 1
+        days.add((lead, day))
+        stamp = (day.isoformat(), str(row.get("created_at") or ""))
+        if lead not in kept or stamp >= kept[lead][0]:
+            kept[lead] = (stamp, row)
+    return {lead: row for lead, (_, row) in kept.items()}, read, len(days)
+
+
+def pick_buckets(row: Dict[str, Any], ranked: Optional[Dict[str, Any]]) -> Dict[str, Optional[str]]:
+    """The groups one judged card falls in. ranked is its row on the ranked
+    list of its ranked day, or None when that was not read."""
+    out: Dict[str, Optional[str]] = dict.fromkeys(PICK_SIGNALS)
+    if isinstance(ranked, dict):
+        out.update(row_buckets(ranked, row.get("ranked_day")))
+    # The card's own count of days is what the operator saw.
+    days = _whole(row.get("days_to_sale"))
+    if days is not None and days >= 0:
+        out["days_to_sale"] = "under 14 days" if days < 14 else "14 to 27 days" if days < 28 else "28 days or more"
+    position, rank = _whole(row.get("card_position")), _whole(row.get("lead_rank"))
+    out["card_position"] = f"card {position}" if position is not None and 1 <= position <= 5 else None
+    if rank is not None and rank >= 0:
+        out["card_rank"] = ("no rank" if rank == 0 else "rank 1 to 5" if rank <= 5 else "rank 6 to 25" if rank <= 25
+                            else "rank 26 and lower")
+    for name, allowed in PICK_SNAPSHOT.items():
+        value = row.get(name)
+        out[name] = None if value is None else value if value in allowed else "other"
+    return out
+
+
+def pick_verdict(buckets: Dict[str, List[int]]) -> Dict[str, Any]:
+    """verdict() with this section's own minimums. buckets: group -> [good
+    picks, judged]. The same Wilson ranges and the same shape of rule."""
+    total = sum(n for _, n in buckets.values())
+    usable = {k: (g, n) for k, (g, n) in buckets.items() if n >= PICK_MIN_GROUP}
+    if total < PICK_MIN_SIGNAL or len(usable) < 2:
+        return {"verdict": TOO_FEW, "why": f"{total} judged, {len(usable)} groups of {PICK_MIN_GROUP} or more; "
+                                           f"needs {PICK_MIN_SIGNAL} and 2"}
+    order = sorted(usable, key=lambda k: (usable[k][0] / usable[k][1], usable[k][1], k))
+    low, high = order[0], order[-1]
+    gap = usable[high][0] / usable[high][1] - usable[low][0] / usable[low][1]
+    if wilson(*usable[low])[1] < wilson(*usable[high])[0]:
+        return {"verdict": PICK_SEPARATES, "best": high, "worst": low,
+                "why": f"{round(gap * 100)} points apart and the 95% ranges do not overlap"}
+    if all(n >= PICK_SOLID_GROUP for _, n in usable.values()) and gap < FLAT_GAP:
+        return {"verdict": PICK_FLAT, "why": f"groups of {PICK_SOLID_GROUP} or more sit within {round(gap * 100)} points"}
+    return {"verdict": TOO_FEW, "why": f"{round(gap * 100)} points apart but the 95% ranges overlap"}
+
+
+def picks_unavailable(why: str) -> Dict[str, Any]:
+    return {"available": False, "why": why}
+
+
+def analyze_picks(rows: Iterable[Dict[str, Any]], ranked: Optional[Dict[Any, Dict[str, Any]]] = None,
+                  unread: Iterable[str] = ()) -> Dict[str, Any]:
+    """Counts and verdicts for the operator's judged picks. Shadow only.
+
+    rows: crm_today_feedback rows: lead_id (used only to count a lead once,
+    never returned), day, created_at, verdict, reason, ranked_day and the
+    snapshot columns. Never the note. ranked: lead_id -> its row on the ranked
+    list of the card's ranked day (fit_label, distress_type, property_value,
+    county, bot_source), for the leads that were read.
+    """
+    latest, read, lead_days = latest_verdicts(rows)
+    ranked = ranked or {}
+    counts: Dict[str, Dict[str, List[int]]] = {name: {} for name in PICK_SIGNALS}
+    by_verdict: Dict[str, int] = {}
+    reasons: Dict[str, int] = {}
+    judged = good = no_list_row = 0
+    for lead, row in latest.items():
+        verdict_ = row.get("verdict")
+        if verdict_ not in GOOD_PICKS and verdict_ != WRONG_PICK:
+            by_verdict["unreadable"] = by_verdict.get("unreadable", 0) + 1
+            continue
+        by_verdict[verdict_] = by_verdict.get(verdict_, 0) + 1
+        judged += 1
+        good += verdict_ in GOOD_PICKS
+        if verdict_ == WRONG_PICK:
+            reason = row.get("reason") if row.get("reason") in PICK_REASONS else "other"
+            reasons[reason] = reasons.get(reason, 0) + 1
+        if not isinstance(ranked.get(lead), dict):
+            no_list_row += 1
+        for name, bucket in pick_buckets(row, ranked.get(lead)).items():
+            if bucket is not None:
+                cell = counts[name].setdefault(bucket, [0, 0])
+                cell[0] += verdict_ in GOOD_PICKS
+                cell[1] += 1
+    signals = {name: {**pick_verdict(counts[name]), "n": sum(n for _, n in counts[name].values()),
+                      "groups": _shown(counts[name])} for name in PICK_SIGNALS}
+    said = [n for n, s in signals.items() if s["verdict"] != TOO_FEW]
+    tally_ = f"{judged} judged leads in the last {PICK_WINDOW_DAYS} days ({good} good picks, {judged - good} wrong)"
+    if said:
+        headline = f"Enough verdicts for {len(said)} of {len(PICK_SIGNALS)} signals: {tally_}."
+    else:
+        headline = (f"Not enough verdicts yet: {tally_}, and a signal needs {PICK_MIN_SIGNAL} "
+                    f"with two groups of {PICK_MIN_GROUP}.")
+    return {
+        "available": True, "enough": bool(said), "headline": headline,
+        "counts": {"verdict_rows": read, "lead_days": lead_days, "judged": judged, "good": good, "wrong": judged - good,
+                   "no_list_row": no_list_row},
+        "by_verdict": dict(sorted(by_verdict.items())),
+        "wrong_reasons": dict(sorted(reasons.items(), key=lambda kv: (-kv[1], kv[0]))),
+        "signals": signals,
+        "not_read": list(unread),
+        "thresholds": {"interval": "Wilson 95%", "min_group": PICK_MIN_GROUP, "min_signal": PICK_MIN_SIGNAL,
+                       "flat_needs_group": PICK_SOLID_GROUP, "flat_gap_points": round(FLAT_GAP * 100),
+                       "window_days": PICK_WINDOW_DAYS},
+    }
+
+
+def render_picks(picks: Optional[Dict[str, Any]]) -> str:
+    """The operator picks section of the report, on its own."""
+    lines = ["", "Operator picks (Today's five, judged by the operator). A separate reading:"]
+    lines += [f"  {text}" for text in PICK_CAVEATS]
+    if not picks or not picks.get("available"):
+        lines.append(f"  Not available yet: {(picks or {}).get('why', 'not read')}.")
+        return "\n".join(lines)
+    c, t = picks["counts"], picks["thresholds"]
+    lines.append(f"  {picks['headline']}")
+    lines.append(f"  Verdict rows read: {c['verdict_rows']}, on {c['lead_days']} lead-days. A lead counts once, by its newest verdict.")
+    lines.append("  Good pick means worked or no time. By verdict: "
+                 + (", ".join(f"{k} {n}" for k, n in picks["by_verdict"].items()) or "none") + ".")
+    lines.append("  Wrong picks by reason: " + (", ".join(f"{k} {n}" for k, n in picks["wrong_reasons"].items()) or "none") + ".")
+    if c["no_list_row"]:
+        lines.append(f"  {c['no_list_row']} judged leads had no ranked list row read for their day: fit, type, value and county unknown for them.")
+    for item in picks["not_read"]:
+        lines.append(f"  Not read this run: {item}.")
+    lines.append("  Signals:")
+    for name, s in picks["signals"].items():
+        lines.append(f"    {name}: {s['verdict']} ({s['why']})")
+        for group, (g, n, low, high) in s["groups"].items():
+            span = f", 95% range {round(low * 100)} to {round(high * 100)}%" if low is not None else ""
+            lines.append(f"      {group}: {g} good picks of {n}{span}")
+    lines.append(f"  Rules: {t['interval']} ranges; a group needs {t['min_group']} judged leads and a signal {t['min_signal']}; "
+                 f"'does not separate' needs groups of {t['flat_needs_group']} within {t['flat_gap_points']} points; "
+                 f"verdicts from the last {t['window_days']} days.")
+    return "\n".join(lines)
+
+
 # ── plain text ───────────────────────────────────────────────────────────
 
 def where_to_edit(suggestion: Dict[str, Any]) -> str:

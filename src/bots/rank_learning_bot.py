@@ -24,6 +24,10 @@ What it reads, all of it thin and by key:
     of their first ranked day
   * applied call logs (outcome and who was reached, no transcript)
   * the latest ranked list, only when a signal is called 'predicts'
+  * the operator's verdicts on Today's five (crm_today_feedback) from the last
+    120 days, small columns and never the note, and each judged lead's own
+    row on the list of its ranked day. A separate section of the report;
+    when the table is missing it says so and the rest is unchanged
 
     python -m src.bots.rank_learning_bot --report   # print the report, write nothing
     python -m src.bots.rank_learning_bot            # the weekly step (writes on its day)
@@ -58,6 +62,11 @@ RUN_SECONDS = 240
 RESULTS, EVENTS, RANKED, STAGING, CALLS, HEALTH = ("foreclosure_results", "sale_date_events", "lead_opportunities",
                                                    "homeowner_requests_staging", "crm_calls", "bot_run_health")
 LANES = "lane_outcomes"     # estates, tax sales and code cases (lane_outcomes_bot)
+FEEDBACK = "crm_today_feedback"     # the operator's verdicts (site migration 20261228000100)
+PICK_PAGES = 4             # 2,000 verdict rows in the window; one operator gives at most a few a day
+PICK_LIST_DAYS = 60        # ranked days read for judged leads, newest first: one small request a day
+PICK_COLUMNS = ("id,day,created_at,lead_id,verdict,reason,card_position,lead_rank,ranked_day,days_to_sale,"
+                "sale_window,proof,value_flag,next_action")
 
 
 class _Late(Exception):
@@ -224,6 +233,39 @@ def collect(reader: _Reader, today: date) -> Tuple[List[Dict[str, Any]], List[st
     return leads, unread
 
 
+def operator_picks(reader: _Reader, today: date) -> Dict[str, Any]:
+    """The operator picks section. Any failure is named in the section and
+    never reaches the rest of the report."""
+    client = reader.client
+    try:
+        start = (today - timedelta(days=rl.PICK_WINDOW_DAYS)).isoformat()
+        rows = reader.keyset(lambda: client.table(FEEDBACK).select(PICK_COLUMNS).gte("day", start), "id", PICK_PAGES)
+    except _Late:
+        return rl.picks_unavailable("ran out of time")
+    except Exception as exc:  # noqa: BLE001
+        return rl.picks_unavailable("the verdicts table is not in this database" if missing_table(exc) else type(exc).__name__)
+    latest, _, _ = rl.latest_verdicts(rows)
+    by_day: Dict[str, List[str]] = {}
+    for lead, row in latest.items():
+        if row.get("ranked_day"):
+            by_day.setdefault(str(row["ranked_day"])[:10], []).append(lead)
+    ranked: Dict[str, Dict[str, Any]] = {}
+    unread: List[str] = []
+    days = sorted(by_day, reverse=True)
+    if len(days) > PICK_LIST_DAYS:
+        unread.append(f"ranked list rows for {len(days) - PICK_LIST_DAYS} older ranked days")
+    try:
+        for day in days[:PICK_LIST_DAYS]:
+            for row in reader.by_ids(lambda: client.table(RANKED).select(
+                    "staging_id,bot_source,county,property_value,fit_label,distress_type").eq("captured_on", day),
+                    "staging_id", sorted(by_day[day])):
+                ranked[row["staging_id"]] = row
+    except Exception as exc:  # noqa: BLE001
+        unread.append("some ranked list rows (" + ("ran out of time" if isinstance(exc, _Late)
+                      else "not available yet" if missing_table(exc) else type(exc).__name__) + ")")
+    return rl.analyze_picks(rows, ranked, unread)
+
+
 def latest_list(reader: _Reader) -> Tuple[Optional[str], List[Dict[str, Any]]]:
     """The newest Tennessee ranked list: score and signal columns, no ids."""
     client = reader.client
@@ -250,6 +292,7 @@ def build(client, today: date) -> Tuple[Dict[str, Any], int]:
     else:
         notes["shadow"] = rl.shadow([], [], None)
     notes["shadow"]["note"] = "Tennessee list only; nothing is written to the ranking"
+    notes["operator_picks"] = operator_picks(reader, today)     # last: it never holds up the outcome report
     return notes, len(leads)
 
 
@@ -261,6 +304,8 @@ def run(report: bool = False, now: Optional[datetime] = None) -> Dict[str, Any]:
         # The operator's report leads with its answer, so no log line goes first.
         print("Not enough data yet: there are no database credentials here, so nothing was read." if report
               else f"[{NAME}] nothing done: no Supabase credentials")
+        if report:
+            print(rl.render_picks(rl.picks_unavailable("there are no database credentials here")))
         return {**out, "status": "no_supabase"}
     now = now or datetime.now(timezone.utc)
     try:
@@ -290,6 +335,7 @@ def run(report: bool = False, now: Optional[datetime] = None) -> Dict[str, Any]:
     out["fetched"] = read
     if report:
         print(rl.render(notes))
+        print(rl.render_picks(notes.get("operator_picks")))
         return out
     verdicts = {name: s["verdict"] for name, s in notes["signals"].items()}
     print(f"[{NAME}] {notes['headline']} tracked={read} rated={notes['cohort']['rated']} "
