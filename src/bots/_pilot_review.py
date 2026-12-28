@@ -165,13 +165,61 @@ def source(label: str, url: Optional[str], on: Any = None) -> Dict[str, Any]:
     return {"label": str(label).strip(), "url": (url or None), "date": _iso(on)}
 
 
-def debt(kind: str, amount: Optional[float], as_of: Any, src: Dict[str, Any], note: str = "") -> Dict[str, Any]:
+def debt(kind: str, amount: Optional[float], as_of: Any, src: Dict[str, Any], note: str = "",
+         loan_date: Any = None) -> Dict[str, Any]:
     """A known debt. Delinquent tax, the original mortgage and an estimate are
-    kept apart: none of them is a payoff."""
+    kept apart: none of them is a payoff.
+
+    as_of is the day the source states the figure, which for a published
+    notice is the day it ran. An original mortgage also carries loan_date:
+    the date of the deed of trust itself, or None when the source does not
+    give one. Only loan_date may be used to age a loan."""
     if kind not in DEBT_KINDS:
         raise ValueError(f"unknown debt kind {kind!r}")
-    return {"kind": kind, "amount": (round(float(amount), 2) if amount is not None else None),
-            "as_of": _iso(as_of), "source": src, "note": note}
+    out = {"kind": kind, "amount": (round(float(amount), 2) if amount is not None else None),
+           "as_of": _iso(as_of), "source": src, "note": note}
+    if kind == "mortgage_original":
+        out["loan_date"] = _iso(loan_date)
+    return out
+
+
+# Entries written before loan_date existed. Only the Register reviewer dated
+# as_of with the loan; a notice entry holds the day the notice was published.
+# The same wording test as loansOnFile() in the site's loan-estimate.ts.
+_LOAN_DATED_LABEL = re.compile(r"deed of trust|register of deeds", re.I)
+_NOTICE_LABEL = re.compile(r"notice", re.I)
+
+
+def label_dates_the_loan(label: Any) -> bool:
+    """True for a source label whose date is the loan's: the Register's deed
+    of trust record. False for a notice, and for anything else."""
+    text = str(label or "")
+    return bool(_LOAN_DATED_LABEL.search(text)) and not _NOTICE_LABEL.search(text)
+
+
+def loan_date_of(entry: Any) -> Optional[str]:
+    """The date of the loan behind a mortgage_original entry, or None.
+
+    An entry with a loan_date field says so itself, None included. An older
+    entry has only as_of, which is the loan date when its source is the
+    Register's deed of trust record and a publication date otherwise, so it
+    is read as the loan date only for a Register label and never for a
+    notice."""
+    if not isinstance(entry, dict) or entry.get("kind") != "mortgage_original":
+        return None
+    if "loan_date" in entry:
+        day = entry.get("loan_date")
+    else:
+        source_of = entry.get("source") if isinstance(entry.get("source"), dict) else {}
+        if not label_dates_the_loan(source_of.get("label")):
+            return None
+        day = entry.get("as_of")
+    day = str(day or "")[:10]
+    try:
+        date.fromisoformat(day)
+    except ValueError:
+        return None
+    return day
 
 
 def runway_days(deadline: Any, today: Optional[date] = None) -> Optional[int]:

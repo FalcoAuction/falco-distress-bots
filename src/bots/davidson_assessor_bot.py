@@ -229,7 +229,7 @@ class DavidsonAssessorBot(BotBase):
     # ── Internal: query Supabase for Davidson candidates ────────────────────
 
     def _candidate_leads(self, client) -> List[Dict[str, Any]]:
-        from ._slim_read import bounded_candidates, full_rows, in_play
+        from ._slim_read import bounded_candidates, full_rows, in_play, live_only
         from datetime import datetime, timedelta, timezone
         cutoff = (datetime.now(timezone.utc) - timedelta(days=getattr(self, "not_found_retry_days", 30))).isoformat()
         out = []
@@ -244,7 +244,10 @@ class DavidsonAssessorBot(BotBase):
                 return (r.get("property_value") is None and bool(address)
                         and (county == "davidson" or (not county and any(city in address for city in ['nashville', 'antioch', 'hermitage', 'madison', 'goodlettsville', 'old hickory', 'bellevue', 'whites creek', 'joelton'])))
                         and (not r.get("last_miss") or r["last_miss"] < cutoff))
-            candidates = bounded_candidates(client, table, columns, eligible, name=self.name, max_rows=150//2, priority_dates=True)
+            # Rejected rows are dropped by the reader anyway; not sending them
+            # fills each page with rows in play. max_rows still caps the lookups.
+            candidates = bounded_candidates(client, table, columns, eligible, name=self.name, max_rows=150//2, priority_dates=True,
+                                            refine=live_only if table.endswith("_staging") else None)
             fields = "id,property_address,county,owner_name_records,property_value,raw_payload" + (",staging_status" if table.endswith("_staging") else "")
             for r in full_rows(client, table, fields, [r["id"] for r in candidates]).values():
                 if in_play(r) and r.get("property_value") is None:

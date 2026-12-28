@@ -25,7 +25,7 @@ from typing import Any, Dict, List, Optional
 
 from ._base import BotBase, _supabase
 from ._field_confidence import equity_trust, phone_trust
-from ._slim_read import STAGING, full_rows, in_play
+from ._slim_read import STAGING, WorkWindow, full_rows, in_play, window_pages
 
 
 # How long a grade is considered "fresh enough" before we re-check.
@@ -39,6 +39,9 @@ class StaleRegradeBot(BotBase):
     description = "Re-grade graded-but-stale leads where new enrichment has landed"
     throttle_seconds = 0.0
     expected_min_yield = 0  # legitimately may have nothing to do
+
+    # Graded rows read a run, per table (20 pages of 1,000, as before).
+    max_leads_per_run = 20000
 
     def scrape(self) -> List[Any]:
         return []
@@ -67,14 +70,19 @@ class StaleRegradeBot(BotBase):
 
         try:
             for table in ("homeowner_requests_staging", "homeowner_requests"):
-                rows = [r for r in self._candidates(client, table) if in_play(r)]
+                window = self._candidates(client, table)
+                if window is None:
+                    continue
+                rows = [r for r in window.rows if in_play(r)]
                 self.logger.info(f"{table}: {len(rows)} graded leads to inspect")
                 scanned += len(rows)
                 # The scan is light. Only a row the light columns cannot rule
                 # out is read in full and put through the real test.
                 due = [r["id"] for r in rows if self._may_be_stale(r, cutoff)]
-                full = full_rows(client, table, FULL_COLUMNS, due)
-                for row in (full[i] for i in due if i in full):
+                # Read and decided a batch at a time, so the window's cursor
+                # only passes rows that were decided: a run cut short goes on
+                # from there next time.
+                for row in self._due_rows(client, table, window, due):
                     if not self._should_regrade(row, cutoff):
                         continue
                     pm = row.get("phone_metadata") or {}
@@ -114,33 +122,37 @@ class StaleRegradeBot(BotBase):
             "fetched": scanned,
         }
 
-    def _candidates(self, client, table: str) -> List[Dict[str, Any]]:
-        out = []
-        PAGE_SIZE = 1000
-        MAX_PAGES = 20
-        for page in range(MAX_PAGES):
-            try:
-                q = (
-                    client.table(table)
-                    .select("id, property_value, mortgage_balance, phone, owner_name_records, "
-                            "de_action:phone_metadata->decision_engine->>action, "
-                            "de_decided_at:phone_metadata->decision_engine->>decided_at"
-                            + (", staging_status" if table == STAGING else ""))
-                    .not_.is_("priority_score", "null")
-                    .order("id")
-                    .range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE - 1)
-                    .execute()
-                )
-                rows = getattr(q, "data", None) or []
-                if not rows:
-                    break
-                out.extend(rows)
-                if len(rows) < PAGE_SIZE:
-                    break
-            except Exception as e:
-                self.logger.warning(f"candidate fetch on {table} page {page} failed: {e}")
-                break
-        return out
+    def _candidates(self, client, table: str):
+        # The next max_leads_per_run graded rows by id after the row the last
+        # run finished, starting over at the end of the table. The old read
+        # was the first 20,000 graded rows by id every run: with more graded
+        # rows than that, the rest were never looked at again.
+        cols = ("id, property_value, mortgage_balance, phone, owner_name_records, "
+                "de_action:phone_metadata->decision_engine->>action, "
+                "de_decided_at:phone_metadata->decision_engine->>decided_at"
+                + (", staging_status" if table == STAGING else ""))
+        page_size, max_pages = window_pages(self.max_leads_per_run)
+        try:
+            return WorkWindow(client, table, cols, lambda r: True, name=self.name,
+                              max_rows=self.max_leads_per_run, page_size=page_size, max_pages=max_pages,
+                              refine=lambda q: q.not_.is_("priority_score", "null"))
+        except Exception as e:
+            self.logger.warning(f"candidate fetch on {table} failed: {e}")
+            return None
+
+    @staticmethod
+    def _due_rows(client, table: str, window, due: List[str], batch: int = 100):
+        """The full row of each due id, in order. The window's cursor follows
+        the rows handed out and reaches the end of the window only when every
+        one of them has been decided."""
+        for start in range(0, len(due), batch):
+            ids = due[start:start + batch]
+            full = full_rows(client, table, FULL_COLUMNS, ids)
+            for row_id in ids:
+                if row_id in full:
+                    yield full[row_id]
+                window.done(row_id)
+        window.finish()
 
     @staticmethod
     def _may_be_stale(row: Dict[str, Any], cutoff: datetime) -> bool:

@@ -11,9 +11,10 @@ Inputs (in priority order):
   2. rod_lookup.original_principal + document_date  (ROD-verified — uses
      TN-average 30Y rate for the origination year)
   3. the lane card's recorded deed of trust (raw_payload.pilot_review.
-     economics.known_debt, kind mortgage_original: the amount and date a
-     county register index or a published sale notice states, with its
-     source) — uses TN-average rate from the recorded date
+     economics.known_debt, kind mortgage_original, with its source) — uses
+     TN-average rate from the loan date. Only an entry that carries the date
+     of the loan itself is used (see _pilot_review.loan_date_of): a notice
+     entry is dated the day it was published and is never aged from that
   4. nashville_ledger extracted.original_principal + structured.trust_date
      (notice-extracted — uses TN-average rate)
 
@@ -40,6 +41,7 @@ from typing import Any, Dict, List, Optional
 
 from ._base import BotBase, _supabase
 from ._slim_read import STAGING, full_rows
+from ._pilot_review import loan_date_of
 from ._provenance import record_field
 
 
@@ -127,9 +129,12 @@ def recorded_loan(raw: Any) -> Optional[Dict[str, Any]]:
     """The recorded original loan on the lane card, or None.
 
     Reads only entries the lane review wrote as mortgage_original with an
-    amount, a recording date and a named source. With several, the most
-    recently recorded one is used (the loan a current sale notice enforces
-    is usually the latest), and how many were on the card is kept."""
+    amount, the date of the loan and a named source. An entry dated only by
+    the notice that printed it is not a recorded loan here: aging a loan
+    from its publication date returned nearly the whole original amount.
+    With several, the most recently recorded one is used (the loan a current
+    sale notice enforces is usually the latest), and how many were on the
+    card is kept."""
     review = raw.get("pilot_review") if isinstance(raw, dict) else None
     economics = review.get("economics") if isinstance(review, dict) else None
     debts = economics.get("known_debt") if isinstance(economics, dict) else None
@@ -137,13 +142,9 @@ def recorded_loan(raw: Any) -> Optional[Dict[str, Any]]:
     for d in debts if isinstance(debts, list) else []:
         if not isinstance(d, dict) or d.get("kind") != "mortgage_original":
             continue
-        amount, day = _to_float(d.get("amount")), str(d.get("as_of") or "")[:10]
+        amount, day = _to_float(d.get("amount")), loan_date_of(d)
         source = d.get("source") if isinstance(d.get("source"), dict) else {}
-        try:
-            date.fromisoformat(day)
-        except ValueError:
-            continue
-        if amount and amount > 0 and source.get("label"):
+        if day and amount and amount > 0 and source.get("label"):
             found.append({"original_principal": amount, "loan_date": day,
                           "source_label": source["label"], "source_url": source.get("url")})
     if not found:
@@ -310,6 +311,92 @@ def _defensible_source(pm: Dict[str, Any], raw: Any = None) -> bool:
     return bool(pm.get("rod_lookup") or is_hmda_anchored or is_nl or recorded_loan(raw) or vendor_loan(pm))
 
 
+def provenance_metadata(origination: Dict[str, Any]) -> Dict[str, Any]:
+    """What the history line for a promoted balance says about how it was
+    made. Only facts of the loan: the same balance from the same loan must
+    produce the same line on every run, or the table's one-row-per-
+    observation rule cannot see the repeat. The time elapsed is left out for
+    that reason; a balance that really moved is a new value, so a new row."""
+    return {"method": origination["method"], "rate_pct": origination["rate_pct"],
+            "origination_year": origination["origination_year"]}
+
+
+def build_estimate(pm: Dict[str, Any], raw_payload: Any, property_value: Any):
+    """(origination, estimate record, balance) for one lead, or None when no
+    loan with a year is on file. The one place a balance is worked out: the
+    daily run and the notice-date repair both call it, so they cannot
+    disagree."""
+    origination = _resolve_origination(pm, raw_payload)
+
+    # Special case: NL needs trust_date from raw_payload
+    if origination.get("source") == "nashville_ledger_extracted":
+        raw = raw_payload or {}
+        structured = raw.get("structured") or {} if isinstance(raw, dict) else {}
+        td = structured.get("trust_date")
+        if td:
+            m = re.search(r"/(\d{4})", str(td))
+            if m:
+                yr = int(m.group(1))
+                origination["origination_year"] = yr
+                origination["rate_pct"] = TN_AVG_30Y_RATES.get(yr, DEFAULT_RATE)
+                origination["term_years"] = DEFAULT_TERM_YEARS
+
+    if not origination.get("origination_year") or not origination.get("original_principal"):
+        return None
+
+    years_elapsed = (
+        date.today().year - origination["origination_year"]
+        + 0.5  # mid-year estimate
+    )
+    if origination.get("loan_date"):   # a recorded date: no mid-year guess
+        years_elapsed = _years_elapsed(origination["loan_date"]) or 0
+    if years_elapsed < 0:
+        years_elapsed = 0
+    current_balance = amortize(
+        origination["original_principal"],
+        origination["rate_pct"],
+        origination["term_years"],
+        years_elapsed,
+    )
+
+    # Other open recorded loans count at their full original
+    # amount: no schedule is assumed for a second lien.
+    juniors = origination.get("junior_liens") or []
+    junior_total = sum(j["amount"] for j in juniors)
+    current_balance += junior_total
+
+    avm = _to_float(property_value)
+    equity = (avm - current_balance) if avm else None
+
+    amort_record = {
+        "original_principal": origination["original_principal"],
+        "rate_pct": origination["rate_pct"],
+        "term_years": origination["term_years"],
+        "origination_year": origination["origination_year"],
+        "years_elapsed": round(years_elapsed, 2),
+        "current_balance": round(current_balance, 2),
+        "equity_estimate": round(equity, 2) if equity is not None else None,
+        "method": origination["method"],
+        "source": origination["source"],
+        "confidence": origination.get("confidence", 0.65),
+        "computed_at": datetime.now(timezone.utc).isoformat(),
+    }
+    if origination["source"] == RECORDED_DOT:
+        amort_record.update(
+            loan_date=origination["loan_date"], source_label=origination["source_label"],
+            source_url=origination.get("source_url"),
+            recorded_loans_on_card=origination["recorded_loans_on_card"], is_estimate=True,
+            junior_liens=juniors, junior_liens_total=round(junior_total, 2),
+            first_loan_balance=round(current_balance - junior_total, 2),
+            basis=("Scheduled balance of the recorded original loan at "
+                   + ("its recorded rate" if origination["method"].endswith("recorded_rate")
+                      else "the average 30-year rate for its year")
+                   + (f", plus {len(juniors)} later recorded loan(s) at the original amount"
+                      if juniors else "")
+                   + ". Not a payoff: a loan in default usually owes more."))
+    return origination, amort_record, current_balance
+
+
 class MortgageAmortizerBot(BotBase):
     name = "mortgage_amortizer"
     description = (
@@ -382,75 +469,12 @@ class MortgageAmortizerBot(BotBase):
                             continue
 
                         attempted += 1
-                        origination = _resolve_origination(pm, lead.get("raw_payload"))
-
-                        # Special case: NL needs trust_date from raw_payload
-                        if origination.get("source") == "nashville_ledger_extracted":
-                            raw = lead.get("raw_payload") or {}
-                            structured = raw.get("structured") or {} if isinstance(raw, dict) else {}
-                            td = structured.get("trust_date")
-                            if td:
-                                m = re.search(r"/(\d{4})", str(td))
-                                if m:
-                                    yr = int(m.group(1))
-                                    origination["origination_year"] = yr
-                                    origination["rate_pct"] = TN_AVG_30Y_RATES.get(yr, DEFAULT_RATE)
-                                    origination["term_years"] = DEFAULT_TERM_YEARS
-
-                        if not origination.get("origination_year") or not origination.get("original_principal"):
+                        built = build_estimate(pm, lead.get("raw_payload"), lead.get("property_value"))
+                        if built is None:
                             skipped_no_origination += 1
                             continue
-
-                        years_elapsed = (
-                            date.today().year - origination["origination_year"]
-                            + 0.5  # mid-year estimate
-                        )
-                        if origination.get("loan_date"):   # a recorded date: no mid-year guess
-                            years_elapsed = _years_elapsed(origination["loan_date"]) or 0
-                        if years_elapsed < 0:
-                            years_elapsed = 0
-                        current_balance = amortize(
-                            origination["original_principal"],
-                            origination["rate_pct"],
-                            origination["term_years"],
-                            years_elapsed,
-                        )
-
-                        # Other open recorded loans count at their full original
-                        # amount: no schedule is assumed for a second lien.
-                        juniors = origination.get("junior_liens") or []
-                        junior_total = sum(j["amount"] for j in juniors)
-                        current_balance += junior_total
-
-                        avm = _to_float(lead.get("property_value"))
-                        equity = (avm - current_balance) if avm else None
-
-                        amort_record = {
-                            "original_principal": origination["original_principal"],
-                            "rate_pct": origination["rate_pct"],
-                            "term_years": origination["term_years"],
-                            "origination_year": origination["origination_year"],
-                            "years_elapsed": round(years_elapsed, 2),
-                            "current_balance": round(current_balance, 2),
-                            "equity_estimate": round(equity, 2) if equity is not None else None,
-                            "method": origination["method"],
-                            "source": origination["source"],
-                            "confidence": origination.get("confidence", 0.65),
-                            "computed_at": datetime.now(timezone.utc).isoformat(),
-                        }
-                        if origination["source"] == RECORDED_DOT:
-                            amort_record.update(
-                                loan_date=origination["loan_date"], source_label=origination["source_label"],
-                                source_url=origination.get("source_url"),
-                                recorded_loans_on_card=origination["recorded_loans_on_card"], is_estimate=True,
-                                junior_liens=juniors, junior_liens_total=round(junior_total, 2),
-                                first_loan_balance=round(current_balance - junior_total, 2),
-                                basis=("Scheduled balance of the recorded original loan at "
-                                       + ("its recorded rate" if origination["method"].endswith("recorded_rate")
-                                          else "the average 30-year rate for its year")
-                                       + (f", plus {len(juniors)} later recorded loan(s) at the original amount"
-                                          if juniors else "")
-                                       + ". Not a payoff: a loan in default usually owes more."))
+                        origination, amort_record, current_balance = built
+                        years_elapsed, equity = amort_record["years_elapsed"], amort_record["equity_estimate"]
                         amortized += 1
 
                         if sample:
@@ -497,11 +521,7 @@ class MortgageAmortizerBot(BotBase):
                                     int(round(current_balance)),
                                     "amortized:" + origination["source"],
                                     confidence=amort_record["confidence"],
-                                    metadata={
-                                        "method": origination["method"],
-                                        "rate_pct": origination["rate_pct"],
-                                        "years_elapsed": years_elapsed,
-                                    },
+                                    metadata=provenance_metadata(origination),
                                 )
                             except Exception:
                                 pass

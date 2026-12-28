@@ -53,7 +53,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from ._base import BotBase, _supabase
 from ._provenance import record_field
-from ._slim_read import STAGING, in_play, paths, phone_metadata_now, unpack
+from ._slim_read import STAGING, WorkWindow, in_play, paths, phone_metadata_now, unpack, window_pages
 
 # The assessor records _extract_signals reads out of raw_payload.
 SIGNAL_KEYS = ("williamson_inigo", "padctn", "tpad", "hamilton_assessor", "shelby_arcgis", "rutherford_arcgis")
@@ -267,6 +267,12 @@ class MortgageEstimatorBot(BotBase):
 
     max_leads_per_run = 5000
 
+    # Writes a run. The scan now moves through the whole table, so a window
+    # of rows never tagged before would otherwise be one read and one write
+    # each, thousands in a run. The window stops here and the next run goes on
+    # from that row.
+    max_writes_per_run = 500
+
     def scrape(self) -> List[Any]:
         return []
 
@@ -297,7 +303,10 @@ class MortgageEstimatorBot(BotBase):
                 rows = self._candidates(client, table)
                 self.logger.info(f"{table}: {len(rows)} candidates")
 
-                for row in rows[:self.max_leads_per_run]:
+                for row in rows:
+                    if estimated >= self.max_writes_per_run:
+                        rows.save()
+                        break
                     if not in_play(row):
                         continue
                     sale_price, sale_date, avm, year_built = self._extract_signals(row)
@@ -407,42 +416,28 @@ class MortgageEstimatorBot(BotBase):
             "fetched": estimated + skipped + no_signals,
         }
 
-    def _candidates(self, client, table: str) -> List[Dict[str, Any]]:
-        # PostgREST caps any .limit() at 1000 silently. Paginate so the
-        # full corpus gets covered (Hamilton-tax-delinquent alone has
-        # 2000+ rows in staging).
+    def _candidates(self, client, table: str):
+        # The next max_leads_per_run rows by id after the row the last run
+        # finished, starting over at the end of the table. The old read was
+        # the first max_leads_per_run rows by id every run, so on a table
+        # larger than that the rest was never estimated.
         #
         # Light scan: the six assessor records the estimate reads and the
-        # prior estimate, not the whole raw_payload and phone_metadata. Rows
-        # past max_leads_per_run were never worked, so they are not read.
-        out = []
-        PAGE_SIZE = 1000
-        MAX_PAGES = 10
+        # prior estimate, not the whole raw_payload and phone_metadata.
         cols = ("id, mortgage_balance, property_value, " + paths("raw_payload", SIGNAL_KEYS, "rp_")
                 + ", pm_estimate:phone_metadata->mortgage_estimate"
                 + (", staging_status" if table == STAGING else ""))
-        for page in range(MAX_PAGES):
-            try:
-                q = (
-                    client.table(table)
-                    .select(cols)
-                    .order("id")
-                    .range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE - 1)
-                    .execute()
-                )
-                rows = getattr(q, "data", None) or []
-                if not rows:
-                    break
-                for r in rows:
-                    r["raw_payload"] = unpack(r, SIGNAL_KEYS, "rp_")
-                    r["phone_metadata"] = {"mortgage_estimate": r.pop("pm_estimate", None)}
-                out.extend(rows)
-                if len(rows) < PAGE_SIZE or len(out) >= self.max_leads_per_run:
-                    break
-            except Exception as e:
-                self.logger.warning(f"candidate query on {table} page {page} failed: {e}")
-                break
-        return out
+        page_size, max_pages = window_pages(self.max_leads_per_run)
+        try:
+            window = WorkWindow(client, table, cols, lambda r: True, name=self.name,
+                                max_rows=self.max_leads_per_run, page_size=page_size, max_pages=max_pages)
+        except Exception as e:
+            self.logger.warning(f"candidate query on {table} failed: {e}")
+            return []
+        for r in window.rows:
+            r["raw_payload"] = unpack(r, SIGNAL_KEYS, "rp_")
+            r["phone_metadata"] = {"mortgage_estimate": r.pop("pm_estimate", None)}
+        return window
 
     @staticmethod
     def _extract_signals(row: Dict[str, Any]) -> Tuple[Optional[float], Optional[str], Optional[float], Optional[int]]:

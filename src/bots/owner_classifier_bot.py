@@ -38,7 +38,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from ._base import BotBase, _supabase
-from ._slim_read import STAGING, in_play, phone_metadata_now
+from ._slim_read import STAGING, WorkWindow, in_play, phone_metadata_now, window_pages
 
 
 # Patterns are ALL UPPERCASE — we uppercase the input for matching.
@@ -162,6 +162,12 @@ class OwnerClassifierBot(BotBase):
 
     max_leads_per_run = 5000
 
+    # Writes a run. The scan now moves through the whole table, so a window
+    # of rows never tagged before would otherwise be one read and one write
+    # each, thousands in a run. The window stops here and the next run goes on
+    # from that row.
+    max_writes_per_run = 500
+
     def scrape(self) -> List[Any]:
         return []
 
@@ -192,7 +198,10 @@ class OwnerClassifierBot(BotBase):
                 rows = self._candidates(client, table)
                 self.logger.info(f"{table}: {len(rows)} unclassified leads")
 
-                for row in rows[:self.max_leads_per_run]:
+                for row in rows:
+                    if classified >= self.max_writes_per_run:
+                        rows.save()
+                        break
                     if not in_play(row):
                         continue
                     owner = (row.get("owner_name_records") or row.get("full_name") or "")
@@ -253,43 +262,26 @@ class OwnerClassifierBot(BotBase):
             "fetched": classified + skipped,
         }
 
-    def _candidates(self, client, table: str) -> List[Dict[str, Any]]:
-        # PostgREST caps .limit() at 1000 silently — paginate to ensure
-        # the full corpus gets classified. Audit found owner_classifier
-        # only re-tagged 1085 of 2900+ rows in a single pass because of
-        # this cap, leaving ~1900 rows with stale classifications.
-        rows: List[Dict[str, Any]] = []
-        PAGE_SIZE = 1000
-        MAX_PAGES = 10
-        for filter_kind in ("has_owner", "has_full_name"):
-            for page in range(MAX_PAGES):
-                try:
-                    # Light scan: the prior class, not the whole phone_metadata.
-                    q = (client.table(table)
-                            .select("id, full_name, owner_name_records, pm_owner_class:phone_metadata->owner_class"
-                                    + (", staging_status" if table == STAGING else ""))
-                            .order("id")
-                            .range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE - 1))
-                    if filter_kind == "has_owner":
-                        q = q.not_.is_("owner_name_records", "null")
-                    else:
-                        q = q.is_("owner_name_records", "null").not_.is_("full_name", "null")
-                    r = q.execute()
-                    page_rows = getattr(r, "data", None) or []
-                    if not page_rows:
-                        break
-                    rows.extend(page_rows)
-                    if len(page_rows) < PAGE_SIZE:
-                        break
-                    # Rows past max_leads_per_run were never worked.
-                    if len(rows) >= self.max_leads_per_run:
-                        return rows
-                except Exception as e:
-                    self.logger.warning(
-                        f"candidate query on {table} page {page} ({filter_kind}) failed: {e}"
-                    )
-                    break
-        return rows
+    def _candidates(self, client, table: str):
+        # The next max_leads_per_run rows by id after the row the last run
+        # finished, starting over at the end of the table. The old read was
+        # the first max_leads_per_run named rows by id every run, so on a
+        # table larger than that the rest was never classified.
+        #
+        # A row with an owner of record or a name, as the two old queries
+        # together returned. Light scan: the prior class, not the whole
+        # phone_metadata.
+        cols = ("id, full_name, owner_name_records, pm_owner_class:phone_metadata->owner_class"
+                + (", staging_status" if table == STAGING else ""))
+        page_size, max_pages = window_pages(self.max_leads_per_run)
+        try:
+            return WorkWindow(client, table, cols,
+                              lambda r: r.get("owner_name_records") is not None or r.get("full_name") is not None,
+                              name=self.name, max_rows=self.max_leads_per_run,
+                              page_size=page_size, max_pages=max_pages)
+        except Exception as e:
+            self.logger.warning(f"candidate query on {table} failed: {e}")
+            return []
 
 
 def run() -> dict:

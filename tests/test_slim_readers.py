@@ -18,6 +18,7 @@ import inspect
 import os
 import re
 import sys
+import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
@@ -76,6 +77,13 @@ def run_with(module, client, **attrs):
 
 
 class Base(unittest.TestCase):
+    def setUp(self):
+        # The rotating scanners keep their cursor under the working directory.
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(folder.name)
+
     def assert_scan_is_light(self, client, allowed_raw=(), allowed_meta=(), table=STAGING):
         self.assertEqual(client.heavy_ids("raw_payload", table), sorted(allowed_raw), "whole raw_payload downloaded")
         self.assertEqual(client.heavy_ids("phone_metadata", table), sorted(allowed_meta),
@@ -283,12 +291,14 @@ class MortgageEstimatorTests(Base):
         self.assert_other_keys_kept(client, IN_PLAY_WORK)
 
     def test_same_window_as_before_and_no_rows_past_the_cap(self):
-        # 1,200 rows, cap 1,000: the window is the first 1,000 ids of every
-        # status, as it was. A rejected row inside it is skipped, not
-        # replaced by row 1,001, and the second page is never requested.
+        # 1,200 rows, cap 1,000: the first run's window is the first 1,000
+        # ids of every status, as it was. A rejected row inside it is
+        # skipped, not replaced by row 1,001, and the second page is never
+        # requested. (The next run takes rows 1,001 on: tests/test_scan_coverage.py.)
         rows = [staged(n, "rejected" if n == 2 else "pending", raw=self.SALE) for n in range(1, 1201)]
         client = FakeClient(rows)
-        with mock.patch.object(mortgage_estimator_bot.MortgageEstimatorBot, "max_leads_per_run", 1000):
+        with mock.patch.multiple(mortgage_estimator_bot.MortgageEstimatorBot, max_leads_per_run=1000,
+                                 max_writes_per_run=1000):
             run_with(mortgage_estimator_bot, client)
         self.assertEqual(client.written_ids(), [rid(n) for n in range(1, 1001) if n != 2])
         scans = [r for r in client.staging_reads() if "pm_estimate" in r["select"]]
@@ -333,7 +343,7 @@ class SkipTraceEnricherTests(Base):
                     {"tpad": {"mailing_address": "1 Main St, Nashville, TN 37201"}}, {"padctn": {}}, {}):
             row = staged(1, "pending", raw=raw)
             client = FakeClient([row])
-            light = bot._candidates(client, STAGING)[0]
+            light = bot._candidates(client, STAGING).rows[0]
             self.assertEqual(bot._compute(light), bot._compute(row), raw)
 
     def test_rejected_row_back_to_pending_is_picked_up(self):
@@ -447,7 +457,7 @@ class StaleRegradeTests(Base):
                         row["phone_metadata"] = meta
                         if trusted and isinstance(meta, dict) and isinstance(meta.get("decision_engine"), dict):
                             meta["phone_resolver"] = {"confidence": 0.9, "source": "skip_trace"}
-                        light = bot()._candidates(FakeClient([row]), STAGING)[0]
+                        light = bot()._candidates(FakeClient([row]), STAGING).rows[0]
                         if bot._should_regrade(row, cutoff):
                             self.assertTrue(bot._may_be_stale(light, cutoff), (action, stamp, value, meta))
 

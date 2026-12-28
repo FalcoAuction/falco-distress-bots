@@ -13,6 +13,9 @@ means there):
                              The bot asks Metro for each stored case by number,
                              so a later run sees the same case again. A case
                              that is not returned is 'not_found', never closed.
+                             A closed case is split by Metro's own result of
+                             the last activity (last_activity_result in the
+                             same block): see NASHVILLE_RESULTS.
          memphis_codes       raw_payload.memphis_codes_review.finding
                              Same: asked by incident number; 'not_returned'
                              stays open.
@@ -62,7 +65,9 @@ title that moved to a name the record does not classify are all neutral: the
 foreclosure rules leave the same things out.
 
 An ending is final here. A source that later says otherwise (a parcel put
-back on a list) does not reopen the row.
+back on a list) does not reopen the row. The one exception is reread(): a
+Nashville case recorded closed before the result was read is looked at once
+more, and only to say how it closed, never to reopen it.
 """
 
 from __future__ import annotations
@@ -109,7 +114,8 @@ def _block(column: str, path: str, status: str, day: str) -> str:
 
 # reader -> the columns it needs: one status and one day, by JSON path, never a whole payload.
 SELECT: Dict[str, str] = {
-    "nashville": _block("raw_payload", "nashville_codes_review", "status", "checked_on"),
+    "nashville": _block("raw_payload", "nashville_codes_review", "status", "checked_on")
+                 + ",res:raw_payload->nashville_codes_review->>last_activity_result",
     "memphis": _block("raw_payload", "memphis_codes_review", "finding", "checked_on"),
     "chattanooga": _block("phone_metadata", "chattanooga_case_review", "status", "checked_on"),
     "mt_juliet": _block("phone_metadata", "mt_juliet_issue_review", "finding", "checked_on"),
@@ -161,6 +167,44 @@ _KNOWN = {
     "montgomery": ("true", "false"),
     "probate": ("first_trace_review", "research_hold", "professional_relationship", "removed"),
 }
+# Metro's result of the last activity on a closed Nashville case -> (outcome,
+# evidence label). Neither nashville_codes_bot nor Metro's feed defines these
+# values, so only wording that is plain on its face is mapped:
+#   complied      the result says the violation is resolved or the property
+#                 compliant. It does not say who did the work; the city's own
+#                 abatement results are worded differently ("Abate ...").
+#   case_closed   everything else. A dismissal, a fine, court costs or a paid
+#                 citation closes the case but is not the property being lost,
+#                 and the words do not say whether the owner fixed anything.
+# Nothing is classed bad: no result seen on a closed case says the city took
+# or demolished the property. The court orders are named in the evidence code
+# so they can be counted if a bad outcome is ever added to the table's list.
+# The label is the only thing kept; a value not listed is 'inactive_other'.
+NASHVILLE_RESULTS: Dict[str, Tuple[str, str]] = {
+    "violation resolved": ("complied", "violation_resolved"),
+    "ps - resolved without legal action": ("complied", "resolved_no_legal_action"),
+    "compliant": ("complied", "compliant"),
+    "ps - dismissal with just cost": ("case_closed", "dismissed_with_costs"),
+    "ps - dismissal with fine & just cost": ("case_closed", "dismissed_with_fine"),
+    "ps - dismissed no service": ("case_closed", "dismissed_no_service"),
+    "ps - non-suit": ("case_closed", "non_suit"),
+    "ps - paid": ("case_closed", "paid"),
+    "ps - retire": ("case_closed", "retired"),
+    "admin close": ("case_closed", "admin_close"),
+    "hub transferred": ("case_closed", "transferred_elsewhere"),
+    "not compliant": ("case_closed", "not_compliant"),
+    "ps - mandatory injunction": ("case_closed", "court_order"),
+    "ps - mandatory injunction plus fine": ("case_closed", "court_order"),
+    "ps - show cause / contempt order": ("case_closed", "court_order"),
+    "ps - writ of attachment": ("case_closed", "court_order"),
+}
+# What a row closed before the result was read carries, and what reread()
+# leaves behind so the same row is never picked twice.
+NASHVILLE_UNREAD = "nashville:inactive"
+NASHVILLE_NO_RESULT = "nashville:inactive_no_result"
+NASHVILLE_NOT_CLOSED_NOW = "nashville:closed_then_not_inactive"
+REREAD_SOURCE = "nashville_codes"
+
 PROBATE_REVIEWER = "probate_pilot_review"       # _probate_control.REVIEWER
 # The reviewer's own fixed sentences (_probate_control). Only the opening words
 # are compared; the rest of the sentence can name a person and is never kept.
@@ -214,7 +258,19 @@ def ending(reader: str, seen: Dict[str, Any]) -> Tuple[str, str, Optional[str]]:
                 return outcome, f"probate:{label}", seen.get("day")
         return OPEN, "probate:removed_other", None
     outcome = _ENDINGS.get(reader, {}).get(status)
+    if reader == "nashville" and outcome:
+        outcome, code = nashville_closed(seen.get("res"))
     return (outcome, code, seen.get("day")) if outcome else (OPEN, code, None)
+
+
+def nashville_closed(result: Any) -> Tuple[str, str]:
+    """(outcome, evidence code) for a closed Nashville case from the result of
+    its last activity. No result stored reads as before: closed, reason unknown."""
+    text = " ".join(str(result if result is not None else "").lower().split())
+    if not text:
+        return "case_closed", NASHVILLE_UNREAD
+    outcome, label = NASHVILLE_RESULTS.get(text, ("case_closed", "inactive_other"))
+    return outcome, f"nashville:{label}"
 
 
 def enrolled(ranked: Dict[str, Any], lane: str, lead_key: Any, today: date) -> Dict[str, Any]:
@@ -248,6 +304,25 @@ def checked(row: Dict[str, Any], reader: str, seen: Optional[Dict[str, Any]], to
     observed = observed if observed and observed <= today else today
     return {**row, "outcome": outcome, "outcome_class": CLASS[outcome], "observed_on": observed.isoformat(),
             "evidence": code, "open": False, "last_checked_on": day, "next_check_on": None}
+
+
+def reread(row: Dict[str, Any], seen: Optional[Dict[str, Any]], today: date) -> Dict[str, Any]:
+    """A Nashville case recorded closed before its result was read, after one
+    more look at the staged row. It can only say how the case closed: the
+    ending, its day and the row staying closed are kept. Every answer but a
+    failed read changes the evidence code, so a row is reread once."""
+    if (row.get("open") or row.get("outcome") != "case_closed" or row.get("evidence") != NASHVILLE_UNREAD
+            or row.get("bot_source") != REREAD_SOURCE or seen is None):
+        return row
+    outcome, code, _ = ending("nashville", seen)
+    if outcome == OPEN:
+        # The staged case is no longer shown closed. An ending is final, so
+        # the row keeps it and only records that the result could not be read.
+        outcome, code = "case_closed", NASHVILLE_NOT_CLOSED_NOW
+    elif code == NASHVILLE_UNREAD:
+        code = NASHVILLE_NO_RESULT
+    return {**row, "outcome": outcome, "outcome_class": CLASS[outcome], "evidence": code,
+            "last_checked_on": today.isoformat()}
 
 
 def tally(rows) -> Dict[str, Dict[str, int]]:

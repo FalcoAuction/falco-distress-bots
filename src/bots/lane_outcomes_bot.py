@@ -15,6 +15,10 @@ It reads no website and no county system. Each run:
      primary key in batches of ID_BATCH; never a whole payload, and never a
      filter on anything inside one
 
+  4. at most REREAD_CAP Nashville cases recorded closed before the result of
+     the last activity was read, to say how each closed. Their ids join the
+     same keyed staged read; each row is reread once (_lane_outcomes.reread)
+
 first_ranked_on is the first ranked list this tracker saw the lead on. For a
 lead ranked before the tracker started, or held back by the cap, that is later
 than its true first day, so the ranking check then reads a later list row.
@@ -55,6 +59,7 @@ KNOWN_PAGES = 20          # 20,000 tracked leads; past that, refuse to guess whi
 LIST_PAGES = 5            # the Tennessee list is capped at 5,000
 ENROLL_CAP = 200
 CHECK_CAP = 200
+REREAD_CAP = 100          # closed Nashville cases given their result, a run
 ID_BATCH = 100
 WRITE_BATCH = 200
 PAUSE = 0.2               # between requests: the database is small
@@ -127,6 +132,15 @@ def due_rows(reader: _Reader, today: date) -> List[Dict[str, Any]]:
                       .lte("next_check_on", today.isoformat()).order("next_check_on").limit(CHECK_CAP))
 
 
+def unread_results(reader: _Reader, today: date) -> List[Dict[str, Any]]:
+    """Nashville cases closed with no result read yet, not looked at today.
+    The table is one small row a ranked lane lead, so this filter is cheap."""
+    return reader.get(reader.client.table(TABLE).select(COLUMNS).eq("lane", "code")
+                      .eq("bot_source", rules.REREAD_SOURCE).eq("outcome", "case_closed")
+                      .eq("evidence", rules.NASHVILLE_UNREAD).lt("last_checked_on", today.isoformat())
+                      .order("staging_id").limit(REREAD_CAP))
+
+
 def staged(reader: _Reader, by_reader: Dict[str, List[str]], counts: Dict[str, int]) -> Dict[str, Dict[str, Any]]:
     """id -> the few staged columns its reader needs. An id that is missing
     from the answer was not read, whatever the reason."""
@@ -157,6 +171,7 @@ def work(reader: _Reader, today: date) -> Tuple[List[Dict[str, Any]], Dict[str, 
     known = known_ids(reader)       # first, so a missing table stops the run before any other read
     day, new = newly_ranked(reader, known)
     due = due_rows(reader, today)
+    again = unread_results(reader, today) if REREAD_CAP > 0 else []
     by_reader: Dict[str, List[str]] = {}
     readers: Dict[str, Tuple[str, str]] = {}
     for r in new:
@@ -169,6 +184,9 @@ def work(reader: _Reader, today: date) -> Tuple[List[Dict[str, Any]], Dict[str, 
             readers[row["staging_id"]] = found
     for sid, (_, name) in readers.items():
         by_reader.setdefault(name, []).append(sid)
+    by_reader.setdefault("nashville", []).extend(row["staging_id"] for row in again)
+    if not by_reader["nashville"]:
+        del by_reader["nashville"]
     seen = staged(reader, by_reader, counts)
 
     save: List[Dict[str, Any]] = []
@@ -191,6 +209,14 @@ def work(reader: _Reader, today: date) -> Tuple[List[Dict[str, Any]], Dict[str, 
     counts["ended"] = sum(1 for r in save if r["outcome"] != rules.OPEN)
     counts["list_day"] = day
     counts["by_lane"] = rules.tally(save)
+    # After the counts above: a reread is an old ending said more exactly, not a new one.
+    for row in again:
+        after = rules.reread(row, seen.get(row["staging_id"]), today)
+        if after != row:
+            save.append(after)
+            counts["result_reread"] = counts.get("result_reread", 0) + 1
+            if after["outcome"] != row["outcome"]:
+                counts["reread_to_complied"] = counts.get("reread_to_complied", 0) + 1
     return save, counts
 
 

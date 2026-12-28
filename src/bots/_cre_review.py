@@ -494,6 +494,8 @@ def foreclosure_card(row: Dict[str, Any], today: date,
     known_debt = []
     principal = _num(_d(raw.get("extracted")).get("original_principal"))
     if principal:
+        # Dated the day the notice ran. The date of the loan is not read here,
+        # so loan_date stays empty and nothing ages the loan from this entry.
         known_debt.append(debt("mortgage_original", principal, pub, notice, "Original principal in the notice; not a payoff"))
     verify = [LISTING_CHECK,
               f"Confirm the sale is still set with the substitute trustee ({trustee})" if trustee else

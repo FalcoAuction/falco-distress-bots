@@ -229,7 +229,8 @@ class BalanceTests(unittest.TestCase):
 
     def test_a_free_recorded_source_outranks_the_vendor_record(self):
         card = {"pilot_review": {"economics": {"known_debt": [
-            {"kind": "mortgage_original", "amount": 99000.0, "as_of": "2020-01-02", "source": {"label": "Register index"}}]}}}
+            {"kind": "mortgage_original", "amount": 99000.0, "as_of": "2020-01-02", "loan_date": "2020-01-02",
+             "source": {"label": "Register index"}}]}}}
         self.assertEqual(am._resolve_origination(self.meta(), card)["original_principal"], 99000.0)
 
     def test_the_promoter_accepts_the_cited_estimate(self):
