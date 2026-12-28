@@ -422,6 +422,7 @@ class SeededCycle(unittest.TestCase):
 
     def test_a_hold_goes_with_the_lead_when_it_is_promoted(self):
         live = {r["pipeline_lead_key"]: r for r in self.final[LIVE] if r["pipeline_lead_key"]}
+        self.assertIn(seed.key_of("dncReady"), live, "no row with a hold was promoted: the test proves nothing")
         for name, paths in seed.HOLDS.items():
             copy_of = live.get(seed.key_of(name))
             if copy_of is None:
@@ -518,17 +519,20 @@ class SeededCycle(unittest.TestCase):
         homes = [r["property_address"].lower() for r in self.final[LIVE] if r["source"] == "bot"]
         self.assertEqual(sorted(homes), sorted(set(homes)))
 
-    @unittest.expectedFailure
-    def test_DEFECT_a_card_marked_removed_or_on_hold_is_still_promoted(self):
-        # auto_promoter does not read raw_payload.pilot_review. A foreclosure
-        # with a recorded loan and a value is promoted to the live table even
-        # when its review card says "removed" (taken out of pursuit) or
-        # "research_hold" (one fact still unchecked). The card travels with the
-        # row (see the hold test above), so the CRM can still show it; whether
-        # the promoter itself should refuse is for the operator to decide.
+    def test_a_card_marked_removed_or_on_hold_is_not_promoted(self):
+        # Was a pinned defect: auto_promoter did not read
+        # raw_payload.pilot_review, so a foreclosure with a recorded loan and a
+        # value went to the live table even when its review card said
+        # "removed" (taken out of pursuit) or "research_hold" (one fact still
+        # unchecked). The promoter now refuses those two routes and counts
+        # them; the row stays pending, so a hold that lifts promotes later.
         keys = self.promoted()
         for name in ("removedLoan", "holdLoan"):
             self.assertNotIn(seed.key_of(name), keys, f"{who(seed.ID[name])} was promoted")
+            self.assertEqual(by_id(self.final[STAGING])[seed.ID[name]]["staging_status"], "pending")
+        for run in self.runs:
+            result = next(b for b in run["bots"] if b["bot"] == "auto_promoter")
+            self.assertEqual(result["status"], "ok")
 
     # -- the second and third run ---------------------------------------------
 

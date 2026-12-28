@@ -12,6 +12,8 @@ pass):
   - property_value (AVM) set
   - distress_type set (not null)
   - non-foreclosure: trusted owner phone or a named professional contact
+  - review card (raw_payload.pilot_review), when there is one, is not
+    routed "removed" or "research_hold"
   - NOT a duplicate of an existing live lead (match by
     pipeline_lead_key OR property_address+owner_name)
 
@@ -103,6 +105,22 @@ def _is_defensible(pm: Dict[str, Any]) -> tuple:
         return True, "recorded_deed_of_trust"
     # HMDA identifies a possible origination, never a verified current balance.
     return False, ""
+
+
+# Review card routes (_pilot_review.ROUTES) that keep a row out of the live
+# table: "removed" is out of pursuit, "research_hold" has a named fact still
+# unchecked. The other routes, and a row with no card, promote as before.
+REVIEW_REFUSED = ("removed", "research_hold")
+
+
+def review_refusal(row: Dict[str, Any]) -> Optional[str]:
+    """The route of the row's review card when that route refuses promotion,
+    else None. Read on every run and stored nowhere, so a row whose hold
+    lifts is promoted by the next run."""
+    raw = row.get("raw_payload")
+    card = raw.get("pilot_review") if isinstance(raw, dict) else None
+    route = card.get("route") if isinstance(card, dict) else None
+    return route if route in REVIEW_REFUSED else None
 
 
 def _line_type_metadata(tw: Dict[str, Any]) -> Dict[str, Any]:
@@ -205,6 +223,7 @@ class AutoPromoterBot(BotBase):
         promoted = 0
         held_inventory_or_complaint = 0
         held_johnson_board = 0
+        held_review = {route: 0 for route in REVIEW_REFUSED}
         skipped_not_defensible = 0
         skipped_missing_field = 0
         skipped_dup = 0
@@ -253,6 +272,10 @@ class AutoPromoterBot(BotBase):
                     continue
                 if johnson_board_research(row):
                     held_johnson_board += 1
+                    continue
+                refused = review_refusal(row)
+                if refused:
+                    held_review[refused] += 1
                     continue
                 # Eligibility checks — gate shape depends on distress type.
                 # Foreclosure family needs defensible mortgage data
@@ -506,6 +529,8 @@ class AutoPromoterBot(BotBase):
 
         self.logger.info(
             f"attempted={attempted} promoted={promoted} "
+            f"review_removed={held_review['removed']} "
+            f"review_research_hold={held_review['research_hold']} "
             f"not_defensible={skipped_not_defensible} "
             f"missing_field={skipped_missing_field} "
             f"already_in_live={skipped_already_promoted} "
@@ -526,6 +551,8 @@ class AutoPromoterBot(BotBase):
             "attempted": attempted, "promoted": promoted,
             "held_inventory_or_complaint": held_inventory_or_complaint,
             "held_johnson_board": held_johnson_board,
+            "held_review_removed": held_review["removed"],
+            "held_review_research_hold": held_review["research_hold"],
             "not_defensible": skipped_not_defensible,
             "missing_field": skipped_missing_field,
             "already_in_live": skipped_already_promoted,

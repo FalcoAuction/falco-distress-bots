@@ -58,7 +58,7 @@ STATE = {
     "reviewHold":   (6, "a foreclosure whose review card is a research hold"),
     "dnc":          (7, "a code case with a phone flagged do not call"),
     "twinA":        (8, "one of two records of the same house (notice)"),
-    "twinB":        (9, "the other record of the same house (trustee list)"),
+    "twinB":        (9, "the other record of the same house (a second notice, surname first)"),
     "taxSale":      (10, "a tax sale row"),
     "codeCase":     (11, "a city code case"),
     "loan":         (12, "a foreclosure with a recorded loan amount and date"),
@@ -87,6 +87,7 @@ STATE = {
     "rejectedContinued": (35, "a rejected row graded as foreclosed whose sale date is in the future"),
     "continued":    (36, "a row graded as foreclosed whose sale was moved to a future date"),
     "graded":       (37, "a row graded a month ago as waiting for data, which now has a value"),
+    "dncReady":     (38, "a foreclosure that meets the promotion rule, with a phone flagged do not call"),
 }
 NAMES = list(STATE)
 ID = {name: rid(number) for name, (number, _) in STATE.items()}
@@ -102,6 +103,7 @@ HOLDS = {
     "holdLoan": [("raw_payload", "pilot_review", "route")],
     "removedLoan": [("raw_payload", "pilot_review", "route")],
     "dnc": [("phone_metadata", "dnc"), ("phone_metadata", "batchdata_skip_trace", "primary_dnc")],
+    "dncReady": [("phone_metadata", "dnc"), ("phone_metadata", "batchdata_skip_trace", "primary_dnc")],
 }
 
 STAGING_COLUMNS = (
@@ -192,13 +194,16 @@ def staging(now: datetime):
     add("dnc", bot_source="nashville_codes", distress_type="CODE_VIOLATION", phone="6155550107",
         phone_metadata={"dnc": True, "batchdata_skip_trace": {"primary_dnc": True, "primary_confidence": 0.9}},
         raw_payload={"body": "CODE CASE", "case_number": "SEED-CASE-7"}, **valued)
-    # The same house from two sources, both meeting the promotion rule. The
-    # trustee's list prints the owner surname first, as such lists do.
+    # The same house from two records, both meeting the promotion rule. The
+    # second prints the owner surname first, as lists and county rolls do. Both
+    # are newspaper notices: a row from a trustee's own list is put on a
+    # research hold while that list is unread (as it is here, with the network
+    # off), and a held card is not promoted, which would hide the pair.
     twin = {"property_address": "808 Twinseed Court, Nashville, TN 37000", "trustee_sale_date": _day(today, 25),
             "mortgage_balance": 130000}
     signal = {"mortgage_signal": {"source": "nashville_ledger_extracted", "amount": 130000}}
     add("twinA", owner_name_records="ORLIN UMBERFOLD", phone_metadata={**seen(), **signal}, **twin, **valued)
-    add("twinB", bot_source="brock_scott_trustee", owner_name_records="UMBERFOLD ORLIN",
+    add("twinB", owner_name_records="UMBERFOLD ORLIN",
         phone_metadata={**seen(2), **signal}, **twin, **valued)
     add("taxSale", bot_source="davidson_tax_sale", distress_type="TAX_SALE", trustee_sale_date=_day(today, 30),
         raw_payload={"body": "DELINQUENT TAX SALE", "parcel": "SEED-PARCEL-10"}, **valued)
@@ -256,6 +261,10 @@ def staging(now: datetime):
     add("continued", trustee_sale_date=_day(today, 13), priority_score=0, phone_metadata=foreclosed(), **valued)
     add("graded", priority_score=55, trustee_sale_date=_day(today, 29),
         phone_metadata={**seen(), "decision_engine": {"action": "HOLD_FOR_DATA", "decided_at": _stamp(now, 30)}}, **valued)
+    # Promoted (a foreclosure is not gated on its phone): the flag must reach the live copy.
+    add("dncReady", trustee_sale_date=_day(today, 31), mortgage_balance=125000, phone="6155550138",
+        phone_metadata={**seen(), "mortgage_signal": {"source": "nashville_ledger_extracted", "amount": 125000},
+                        "dnc": True, "batchdata_skip_trace": {"primary_dnc": True, "primary_confidence": 0.9}}, **valued)
     return rows
 
 
