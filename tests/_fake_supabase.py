@@ -1,7 +1,7 @@
 """In-memory stand-in for the Supabase client, for reader tests.
 
 Implements the PostgREST pieces the bots use: select lists with aliases and
-JSON paths ("alias:raw_payload->key->>field"), eq / neq / in_ / is_ / not_.is_
+JSON paths ("alias:raw_payload->key->>field"), eq / neq / in_ / is_ / not_.is_ / or_
 / gt / gte / lt / lte, select(count="exact"), order by one column, range and limit, update with filters, and
 rpc("apply_staging_enrichment"). Every executed read is recorded in
 `client.reads` as {"table", "select", "filters", "rows", "ids"} so a test can
@@ -113,6 +113,21 @@ class Query:
 
     def lte(self, column, value):
         return self._add(("lte", column, value), lambda r: _path(r, column) is not None and _path(r, column) <= value)
+
+    def or_(self, text):
+        """Any of "col.is.null", "col.eq.v", "col.neq.v", comma separated."""
+        tests = []
+        for part in text.split(","):
+            column, op, value = part.strip().split(".", 2)
+            if (op, value) == ("is", "null"):
+                tests.append(lambda r, c=column: _path(r, c) is None)
+            elif op == "eq":
+                tests.append(lambda r, c=column, v=value: _path(r, c) == v)
+            elif op == "neq":
+                tests.append(lambda r, c=column, v=value: _path(r, c) is not None and _path(r, c) != v)
+            else:
+                raise AssertionError(f"or_ part not modelled: {part}")
+        return self._add(("or", text), lambda r: any(t(r) for t in tests))
 
     def filter(self, column, op, value):
         assert op == "eq"

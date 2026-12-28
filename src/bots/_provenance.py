@@ -25,6 +25,14 @@ so a provenance write hiccup never blocks an enrichment write. v1
 writes per-call (no batching); the per-row overhead is tiny relative
 to the assessor HTTP fetches the enrichers already do.
 
+One row per observation. A plain insert stored the same unchanged fact
+again on every run, so the write goes through the database function
+record_lead_field (site migration 20261228000200): a repeat of the same
+lead, field, value, source, confidence and metadata moves fetched_at on
+the existing row instead of adding one. Until that migration is applied
+the function is missing; the first call finds that out, and the rest of
+the run uses the plain insert exactly as before.
+
 Schema (created by migrations/0042_lead_field_provenance.sql):
 
     CREATE TABLE lead_field_provenance (
@@ -53,6 +61,27 @@ import logging
 from typing import Any, Dict, Optional, Union
 
 logger = logging.getLogger("bot.provenance")
+
+RECORD_FUNCTION = "record_lead_field"
+# Set once the database says the function does not exist. Per process, so a
+# run started after the migration picks the function up on its own.
+_RPC_MISSING = False
+
+
+def _error_text(e: Exception) -> str:
+    return f"{getattr(e, 'code', '') or ''} {getattr(e, 'message', '') or ''} {e}"
+
+
+def _function_missing(e: Exception) -> bool:
+    """PostgREST's answer for an RPC it has no function for (PGRST202)."""
+    text = _error_text(e)
+    return "PGRST202" in text or "Could not find the function" in text
+
+
+def _already_recorded(e: Exception) -> bool:
+    """Postgres unique violation (23505) on the provenance table."""
+    text = _error_text(e)
+    return "23505" in text or "duplicate key value" in text
 
 
 def record_field(
@@ -102,10 +131,29 @@ def record_field(
         except Exception:
             pass
 
+    global _RPC_MISSING
+    if not _RPC_MISSING:
+        try:
+            client.rpc(RECORD_FUNCTION, {f"p_{k}": v for k, v in payload.items()}).execute()
+            return True
+        except Exception as e:
+            if not _function_missing(e):
+                # A real failure (unknown lead, bad confidence, network).
+                # A plain insert would fail the same way, and retrying it
+                # could store a second copy, so stop here.
+                logger.debug(f"provenance write failed: {e}")
+                return False
+            # Migration not applied yet: remember, so each later write is
+            # one request and not two.
+            _RPC_MISSING = True
+
     try:
         client.table("lead_field_provenance").insert(payload).execute()
         return True
     except Exception as e:
+        if _already_recorded(e):
+            # The unique rule refused an exact repeat: it is on file.
+            return True
         # The table might not exist yet (pre-migration) — silently fail
         # rather than spamming the logs. Real callers can check the
         # return value if they care.

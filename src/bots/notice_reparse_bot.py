@@ -32,11 +32,13 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from ._base import BotBase, _supabase
+from ._slim_read import STAGING, full_rows
 from . import _trustee_notice as tn
 
 LOOKBACK_DAYS = 240
 PAGE = 1000
 VERSION = 1
+ROW_COLUMNS = "id,distress_type,full_name,owner_name_records,trustee_sale_date,raw_payload"
 
 
 def reparse(row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -114,15 +116,29 @@ class NoticeReparseBot(BotBase):
         after = "00000000-0000-0000-0000-000000000000"
         try:
             while True:
-                page = (client.table("homeowner_requests_staging")
-                        .select("id,distress_type,full_name,owner_name_records,trustee_sale_date,raw_payload")
+                # Light scan: only the reparse stamp. Nearly every row already
+                # carries this version and is skipped on that alone, so the
+                # notice text is read just for the rows still to be worked.
+                # Rejected rows are read too: reparse() stamps them as well.
+                page = (client.table(STAGING)
+                        .select("id,stamp:raw_payload->notice_reparse->v")
                         .in_("bot_source", ["tn_public_notice", "tn_lis_pendens"]).gte("staged_at", since).gt("id", after)
                         .order("id").limit(PAGE).execute().data) or []
                 if not page:
                     break
                 after = page[-1]["id"]
-                for row in page:
+                # A row whose stamp is not this version, or cannot be read
+                # as one, goes to reparse() whole, which decides as before.
+                full = full_rows(client, STAGING, ROW_COLUMNS, [r["id"] for r in page if r.get("stamp") != VERSION])
+                for light in page:
                     stats["scanned"] += 1
+                    if light.get("stamp") == VERSION:
+                        stats["already"] += 1
+                        continue
+                    row = full.get(light["id"])
+                    if row is None:  # removed since the scan
+                        stats["gone"] += 1
+                        continue
                     upd = reparse(row)
                     if upd is None:
                         stats["already"] += 1

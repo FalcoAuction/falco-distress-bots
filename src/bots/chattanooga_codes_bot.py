@@ -100,6 +100,7 @@ class ChattanoogaCodesBot(BotBase):
         return leads
 
     def _candidates(self, client):
+        # Every status is read on purpose: a rejected case is not staged again, and can return to pending.
         last = None
         while True:
             q = client.table("homeowner_requests_staging").select(

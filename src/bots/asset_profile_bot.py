@@ -17,8 +17,11 @@ from typing import Any, Dict, List
 
 from ._asset_profile import asset_profile
 from ._base import BotBase, _supabase
+from ._slim_read import STAGING, full_rows, paths, unpack
 
 PAGE = 200
+# Every raw_payload key asset_profile() and this bot read.
+SCAN_KEYS = ("owner_match", "padctn_owner_match", "asset_profile")
 
 
 class AssetProfileBot(BotBase):
@@ -49,7 +52,10 @@ class AssetProfileBot(BotBase):
             for key in ("owner_match", "padctn_owner_match"):
                 after = "00000000-0000-0000-0000-000000000000"
                 while True:
-                    page = (client.table("homeowner_requests_staging").select("id,raw_payload")
+                    # Light scan: the two records the profile is computed
+                    # from and the stored profile, not the whole payload.
+                    # Rejected rows are read too: they are tagged as well.
+                    page = (client.table(STAGING).select("id," + paths("raw_payload", SCAN_KEYS, "rp_"))
                             .gt("id", after).not_.is_("property_address", "null")
                             .not_.is_(f"raw_payload->{key}", "null")
                             .order("id").limit(PAGE).execute().data) or []
@@ -60,17 +66,22 @@ class AssetProfileBot(BotBase):
                     seen.update(r["id"] for r in rows)
                     for row in rows:
                         scanned += 1
-                        raw = row.get("raw_payload") or {}
-                        profile = asset_profile(raw)
+                        light = unpack(row, SCAN_KEYS, "rp_")
+                        profile = asset_profile(light)
                         if not profile:
                             continue
                         tiers[profile["tier"]] += 1
-                        if raw.get("asset_profile") == profile:
+                        if light.get("asset_profile") == profile:
                             unchanged += 1
                             continue
-                        raw["asset_profile"] = profile
                         try:
-                            client.table("homeowner_requests_staging").update({"raw_payload": raw}).eq("id", row["id"]).execute()
+                            # The whole payload is read only for a row about
+                            # to be written, as it stands now.
+                            raw = full_rows(client, STAGING, "id,raw_payload", [row["id"]]).get(row["id"], {}).get("raw_payload")
+                            if not isinstance(raw, dict):
+                                continue  # removed, or no longer an object: never clobber it
+                            raw["asset_profile"] = profile
+                            client.table(STAGING).update({"raw_payload": raw}).eq("id", row["id"]).execute()
                             updated += 1
                         except Exception as e:
                             self.logger.warning(f"  update failed id={row['id']}: {e}")

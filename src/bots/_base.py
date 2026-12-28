@@ -536,6 +536,7 @@ class BotBase:
                                         "foundation_legal_address:raw_payload->foundation_legal_address")
 
                 # Promoted direct listings still need their staging date refreshed.
+                # Every status is read on purpose: a rejected copy of a key keeps it from being staged again.
                 try:
                     lookup = (
                         client.table("homeowner_requests_staging")

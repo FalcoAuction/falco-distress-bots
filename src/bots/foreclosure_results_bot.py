@@ -10,6 +10,11 @@ Once a week it lists the trustee's deeds Shelby and Davidson recorded and
 notes whether we held a foreclosure lead at that address first. No other
 county in the repo can list them.
 
+Last, a second look at what is still unknown, from records already in the
+database: the listed deeds above and the result of another record of the same
+house (_foreclosure_closer). It asks no county anything, so it also covers
+rows whose county checks have ended.
+
 Capped in time, checks and Register pages; what
 does not fit is due again next run. Until migration 20261224000100 is applied
 it reports ok with a note and does nothing.
@@ -27,11 +32,12 @@ from typing import Any, Dict, List, Optional
 
 from dateutil.tz import gettz
 
+from . import _foreclosure_closer as closer
 from . import _foreclosure_readers as readers
 from ._base import BotBase, BotTimeout, _supabase
 from ._foreclosure_outcome import buyer_kind, checked, enrolled, lead_check, redated, settled
 from ._sale_events import missing_table
-from ._trustee_list_match import split_address
+from ._trustee_list_match import split_address, street_identity
 from ._trustee_list_owner import KEY as LIST_OWNER_KEY
 from .sale_date_watch_bot import NOTICE_SOURCES, SALE_TYPES, STAGING, pages
 
@@ -51,6 +57,18 @@ LEAD_COLUMNS = ("id,property_address,full_name,owner_name_records,"
                 "parcel:raw_payload->>parcel,notice_parcel:raw_payload->extracted->>parcel,"
                 "tax_parcel:phone_metadata->shelby_trustee_value_review->>parcel_id,"
                 f"list_parcel:raw_payload->{LIST_OWNER_KEY}->>parcel")
+# The second look. Every read is by key and thin; none asks a county.
+CLOSER_ROWS = 300
+CLOSER_DEED_PAGES = 4
+CLOSER_LEAD = LEAD_COLUMNS + ",county"
+CLOSER_NEAR = "id,county,property_address,parcel:raw_payload->>parcel,notice_parcel:raw_payload->extracted->>parcel"
+CLOSER_RESULT = "staging_id,outcome,buyer,price,deed_date,recorded_on,evidence_source,evidence_ref"
+
+
+def missing_column(exc: Exception) -> bool:
+    """PostgREST's answer while the parcel key migration has not been applied."""
+    text = str(exc)
+    return "42703" in text or "PGRST204" in text
 
 
 def central_day(stamp: Any) -> Optional[str]:
@@ -238,6 +256,113 @@ class ForeclosureResultsBot(BotBase):
             out[f"{county}_deeds"] = len(batch)
         return out
 
+    def _shut_unknown(self, client, today: date, room: int) -> List[Dict[str, Any]]:
+        """Unknown rows whose county checks have ended, at most room of them.
+        The start moves with the day so a long list is covered in turns."""
+        since = (today - timedelta(days=365)).isoformat()
+        start = f"{today.toordinal() % 16:x}0000000-0000-0000-0000-000000000000"
+        out: List[Dict[str, Any]] = []
+        for side in ("gte", "lt"):
+            if len(out) < room:
+                query = client.table(RESULTS).select("*").eq("open", False).eq("outcome", "unknown").gte("sale_date", since)
+                out += getattr(query, side)("staging_id", start).order("staging_id").limit(room - len(out)).execute().data or []
+        return out
+
+    def _listed(self, client, county: str, since: str) -> List[Dict[str, Any]]:
+        """Listed trustee's deeds the weekly pass tied to a lead we held."""
+        rows: List[Dict[str, Any]] = []
+        last = None
+        for _ in range(CLOSER_DEED_PAGES):
+            query = (client.table(DEEDS).select("county,instrument,recorded_on,deed_date,address,price,buyer_kind,staging_id")
+                     .eq("county", county).eq("lead_check", "had").gte("recorded_on", since))
+            if last:
+                query = query.gt("instrument", last)
+            page = query.order("instrument").limit(500).execute().data or []
+            rows += page
+            if len(page) < 500:
+                break
+            last = page[-1]["instrument"]
+        return rows
+
+    def close_unknown(self, client, rows: Dict[str, Dict[str, Any]], today: date) -> Dict[str, Any]:
+        """Close what the records already held can close; count the rest by cause."""
+        now = today.isoformat()
+        waiting = sorted((r for r in rows.values() if r["outcome"] == "unknown" and r["sale_date"] < now),
+                         key=lambda r: r["staging_id"])
+        turn = (today.toordinal() * CLOSER_ROWS) % len(waiting) if len(waiting) > CLOSER_ROWS else 0
+        waiting = (waiting[turn:] + waiting[:turn])[:CLOSER_ROWS]
+        book = {r["staging_id"]: r for r in waiting + self._shut_unknown(client, today, CLOSER_ROWS - len(waiting))}
+        if not book:
+            return {}
+        notes: Dict[str, Any] = {"closer_looked": len(book)}
+        ids = sorted(book)
+        try:
+            leads = {l["id"]: l for l in self._by_ids(client, STAGING, "id", ids, CLOSER_LEAD + ",parcel_key")}
+            keyed = True
+        except Exception as exc:  # noqa: BLE001
+            if not missing_column(exc):
+                raise
+            leads = {l["id"]: l for l in self._by_ids(client, STAGING, "id", ids, CLOSER_LEAD)}
+            keyed = False
+            notes["closer_parcel_key"] = "not available yet"
+        places = {i: closer.place(l) for i, l in leads.items()}
+
+        # Other records of the same houses: by parcel key, and the leads the
+        # weekly deed list tied to a deed at one of our house numbers.
+        near: Dict[str, Dict[str, Any]] = {}
+        keys = sorted({p["parcel_key"] for p in places.values() if p["parcel_key"]}) if keyed else []
+        for l in self._by_ids(client, STAGING, "parcel_key", keys, CLOSER_NEAR + ",parcel_key"):
+            near[l["id"]] = l
+        deeds: List[Dict[str, Any]] = []
+        for county in closer.DEED_SOURCES:
+            mine = [i for i in ids if closer.norm_county(book[i]["county"]) == county]
+            if mine:
+                deeds += self._listed(client, county, min(book[i]["sale_date"] for i in mine))
+        numbers = {(closer.norm_county(book[i]["county"]), p["identity"]["number"]) for i, p in places.items() if p["identity"]}
+        held = sorted({d["staging_id"] for d in deeds if d["staging_id"] not in leads and d["staging_id"] not in near
+                       and (who := street_identity(d["address"])) and (d["county"], who["number"]) in numbers})
+        for l in self._by_ids(client, STAGING, "id", held, CLOSER_NEAR):
+            near[l["id"]] = l
+        # Two rows looked at together can be one house too, so they are compared
+        # with each other as well. Only records outside the book can be decided.
+        others = {**{i: closer.place(l) for i, l in near.items()}, **places}
+        county_of = {i: closer.norm_county(l.get("county")) for i, l in {**near, **leads}.items()}
+        results: Dict[str, List[Dict[str, Any]]] = {}
+        for r in self._by_ids(client, RESULTS, "staging_id", sorted(set(others) - set(book)), CLOSER_RESULT):
+            results.setdefault(r["staging_id"], []).append(r)
+
+        after, refused = [], {}
+        for sid in ids:
+            row, lead, here = book[sid], leads.get(sid), places.get(sid)
+            if lead is None:
+                continue
+            county = closer.norm_county(row["county"])
+            same = [i for i, p in others.items() if i != sid and county_of[i] == county and closer.same_house(here, p)]
+            owner = lead.get("owner_name_records") or lead.get("full_name")
+            tied = [{**d, "own": d["staging_id"] == sid} for d in deeds
+                    if d["county"] == county and (d["staging_id"] == sid or d["staging_id"] in same)]
+            result, why = closer.from_listed(row, tied, owner, today)
+            if not result:
+                result, other = closer.from_same_house(row, [r for i in same for r in results.get(i, [])], owner)
+                why = why or other
+            if result:
+                after.append(closer.closed(row, result))
+            elif why:
+                refused[sid] = why
+        self._save(client, book, after)
+        rows.update({r["staging_id"]: r for r in after if r["staging_id"] in rows})
+
+        left = [i for i in ids if book[i]["outcome"] == "unknown"]
+        events: Dict[str, List[Dict[str, Any]]] = {}
+        for e in self._by_ids(client, "sale_date_events", "staging_id", left, "staging_id,kind,old_date,new_date"):
+            events.setdefault(e["staging_id"], []).append(e)
+        tally: Counter = Counter()
+        for r in after:
+            tally[f"closer_closed_{r['reason']}"] += 1
+        for i in left:
+            tally[f"closer_unknown_{closer.cause(book[i], events.get(i, []), refused.get(i))}"] += 1
+        return {**notes, "closer_closed": len(after), **tally}
+
     def _our_leads(self, client, today: date) -> List[Dict[str, Any]]:
         since = (today - timedelta(days=300)).isoformat()
         out = []
@@ -266,6 +391,15 @@ class ForeclosureResultsBot(BotBase):
             rows = self._open(client)
             self.refresh(client, rows, today)
             notes.update(self.check(client, rows, today))
+            # Before the deed list: that step waits on the Register and may
+            # use what is left of the run. Deeds listed today are read tomorrow.
+            try:
+                notes.update(self.close_unknown(client, rows, today))
+            except BotTimeout:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                # The second look is extra: its failure must not hide the checks above.
+                notes["closer_not_run"] = type(exc).__name__
             notes.update(self.list_deeds(client, today))
         except BotTimeout:
             raise
@@ -275,6 +409,7 @@ class ForeclosureResultsBot(BotBase):
             else:
                 error = type(exc).__name__     # job logs are public: no row text
         found = sum(n for k, n in notes.items() if isinstance(n, int) and any(o in k for o in ("sold_", "ownership_")))
+        found += notes.get("closer_closed", 0)
         status = "failed" if error else "ok" if new or found or notes else "all_dupes"
         self._report_health(status=status, started_at=started, finished_at=datetime.now(timezone.utc), fetched_count=len(rows),
                             parsed_count=found, staged_count=0, duplicate_count=0, error_message=error, notes=notes or None)

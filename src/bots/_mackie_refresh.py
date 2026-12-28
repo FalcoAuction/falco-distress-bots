@@ -178,6 +178,7 @@ def refresh_staging(bot, leads):
     base_cols = 'id,pipeline_lead_key,county,property_address,trustee_sale_date,phone_metadata,raw_payload'
     staging = []
     last = None
+    # Every status is read on purpose: a rejected copy keeps its key from being staged again.
     while True:
         q = client.table('homeowner_requests_staging').select(base_cols+',staging_status,rejection_reason').eq('bot_source',WRITER).order('id').limit(500)
         if last is not None:
