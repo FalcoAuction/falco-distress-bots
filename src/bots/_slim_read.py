@@ -18,6 +18,16 @@ def in_play(row: Dict[str, Any]) -> bool:
     return row.get("staging_status") != "rejected"
 
 
+def live_only(query):
+    """The same rule as in_play(), applied by the database: rejected staging
+    rows are not sent at all. A row with no status stays in, as in_play()
+    keeps it (a plain neq would drop it). Add it only where every rejected
+    row was already discarded by the code that reads the result, and only
+    to a scan that reads to the end: on a scan that stops after N rows it
+    would change which rows the run reaches."""
+    return query.or_("staging_status.is.null,staging_status.neq.rejected")
+
+
 def full_rows(client, table: str, columns: str, ids: Iterable[str], batch: int = 100) -> Dict[str, Dict[str, Any]]:
     """{id: row} with `columns`, read in small batches by primary key."""
     ids = list(ids)
