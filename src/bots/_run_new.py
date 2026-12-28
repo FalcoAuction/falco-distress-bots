@@ -94,6 +94,7 @@ from . import memphis_county_value_bot
 from . import shelby_loan_value_bot
 from . import preforeclosure_review_bot
 from . import sale_date_watch_bot
+from . import lane_outcomes_bot
 from . import foreclosure_results_bot
 from . import rank_learning_bot
 from . import rutherford_assessor_bot
@@ -383,6 +384,9 @@ NEW_BOTS = [
     # Free: owner of record from county records already on the row or on disk.
     # Writes raw_payload.owner_of_record only; no column, no ranking change.
     ("owner_of_record", owner_of_record_bot.run),
+    # How ranked estate, tax sale and code case leads ended, from blocks the lane
+    # bots above already stored. Database reads only; waits for its migration.
+    ("lane_outcomes", lane_outcomes_bot.run),
     # How past sales ended. Measurement only, so it gives way to all research
     # above it. Mostly waits: the Shelby Register asks for 30 s a request.
     ("foreclosure_results", foreclosure_results_bot.run),
