@@ -392,15 +392,13 @@ class SeededCycle(unittest.TestCase):
                 if column in was:
                     self.assertEqual(final[was["id"]][column], was[column], f"{who(was['id'])} {column}")
 
-    @unittest.expectedFailure
-    def test_DEFECT_the_continuance_reaper_writes_to_a_rejected_row(self):
-        # continuance_reaper_bot._candidates() selects every staging row with
-        # priority_score 0 and never looks at staging_status. A rejected row
-        # that was once graded REJECT_FORECLOSED and has a sale date in the
-        # future has its priority_score cleared "so decision_engine re-grades"
-        # and its phone_metadata rewritten. Every other scanner here drops
-        # rejected rows (_slim_read in_play / live_only). Remove this marker
-        # when the reaper does too.
+    def test_the_continuance_reaper_leaves_a_rejected_row_alone(self):
+        # Was a pinned defect: continuance_reaper_bot._candidates() selected
+        # every staging row with priority_score 0 and never looked at
+        # staging_status, so a rejected row once graded REJECT_FORECLOSED with
+        # a sale date in the future had its priority_score cleared and its
+        # phone_metadata rewritten. It now drops rejected rows as every other
+        # scanner here does (_slim_read in_play / live_only).
         self.assertEqual(self.rejected_writes()[0], [])
 
     # -- holds ----------------------------------------------------------------

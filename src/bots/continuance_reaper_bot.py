@@ -22,6 +22,7 @@ from datetime import datetime, timezone, date
 from typing import Any, Dict, List, Optional
 
 from ._base import BotBase, _supabase
+from ._slim_read import STAGING, in_play, live_only
 
 
 class ContinuanceReaperBot(BotBase):
@@ -121,16 +122,21 @@ class ContinuanceReaperBot(BotBase):
         out = []
         PAGE_SIZE = 1000
         MAX_PAGES = 10
+        # A rejected staging row is out of pursuit: a new sale date must not
+        # put it back in front of the grader. Only the staging table has the
+        # status column; live rows carry none.
+        staged = table == STAGING
+        columns = "id, trustee_sale_date, priority_score, phone_metadata" + (", staging_status" if staged else "")
         for page in range(MAX_PAGES):
             try:
                 # Filter by phone_metadata->decision_engine->>action via
                 # PostgREST -> notation. Falls back to client-side filter
                 # if the operator chain isn't supported.
+                q = client.table(table).select(columns).eq("priority_score", 0)
+                if staged:
+                    q = live_only(q)
                 q = (
-                    client.table(table)
-                    .select("id, trustee_sale_date, priority_score, phone_metadata")
-                    .eq("priority_score", 0)
-                    .order("id")
+                    q.order("id")
                     .range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE - 1)
                     .execute()
                 )
@@ -139,6 +145,8 @@ class ContinuanceReaperBot(BotBase):
                     break
                 # Client-side filter for REJECT_FORECLOSED action
                 for r in rows:
+                    if not in_play(r):
+                        continue
                     pm = r.get("phone_metadata") or {}
                     if not isinstance(pm, dict):
                         continue
