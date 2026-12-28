@@ -59,7 +59,8 @@ TABLES = {
 
 
 def _rows(client, table: str, fields: str) -> Iterator[Dict[str, Any]]:
-    """Keyset pages; a few retries because the project times out under load."""
+    """Keyset pages; a few retries because the project times out under load.
+    Every status is read: rejected rows are counted in the report and tagged."""
     after = "00000000-0000-0000-0000-000000000000"
     while True:
         for attempt in range(4):

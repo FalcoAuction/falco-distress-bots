@@ -187,6 +187,7 @@ class TnPublicNoticeBot(ProbateNoticeBot):
         try:
             from ._base import _supabase
             client = _supabase() if keys else None
+            # Every status is read on purpose: a reprint of a rejected filing takes that record's key, not a new row.
             for start in range(0, len(keys) if client is not None else 0, 100):
                 existing.extend(
                     client.table("homeowner_requests_staging")

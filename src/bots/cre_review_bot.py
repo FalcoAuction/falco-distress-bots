@@ -47,6 +47,7 @@ from ._cre_review import (COMPANY_HOLD, HAMILTON_ASSESSOR_URL, HAMILTON_SALE_LIS
 from . import _signer_lookup as signer_lookup
 from ._entity_signer import clean_owner_name, entity_key
 from ._pilot_review import merge_review
+from ._slim_read import live_only
 from ._hamilton_assessor_file import LayoutChanged, assessor_rows, load_export
 from .hamilton_assessor_bot import HamiltonAssessorBot, _norm_parcel
 
@@ -216,8 +217,9 @@ class CreReviewBot(BotBase):
         ids: List[str] = []
         after = "00000000-0000-0000-0000-000000000000"
         while True:
-            page = (client.table(TABLE).select(SLIM).not_.is_("raw_payload->property_lane", "null")
-                    .eq("raw_payload->property_lane->>lane", "commercial").gt("id", after)
+            # in_scope() drops every rejected row, so they are not read.
+            page = (live_only(client.table(TABLE).select(SLIM).not_.is_("raw_payload->property_lane", "null")
+                              .eq("raw_payload->property_lane->>lane", "commercial").gt("id", after))
                     .order("id").limit(1000).execute().data) or []
             ids.extend(r["id"] for r in page if in_scope(r))
             if len(page) < 1000:

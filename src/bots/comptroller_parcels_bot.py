@@ -182,6 +182,8 @@ def _index_stale() -> bool:
 
 
 def _rows(client) -> Iterator[Dict[str, Any]]:
+    # Every status is read: rejected rows are matched and written too, and
+    # xref_avm_enricher reads their parcel record for live leads.
     after = "00000000-0000-0000-0000-000000000000"
     while True:
         for attempt in range(4):
