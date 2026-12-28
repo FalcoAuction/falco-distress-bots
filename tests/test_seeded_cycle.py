@@ -508,16 +508,33 @@ class SeededCycle(unittest.TestCase):
                      "untouchedC", "probateHold", "codeCase", "dnc"):
             self.assertNotIn(seed.key_of(name), keys, f"{who(seed.ID[name])} was promoted")
 
-    @unittest.expectedFailure
-    def test_DEFECT_two_records_of_one_house_become_two_live_leads(self):
-        # auto_promoter's duplicate check is the pipeline key, then the exact
-        # (address, owner name) pair. Two sources that print the owner's name
-        # differently ("ORLIN UMBERFOLD" on the notice, "UMBERFOLD ORLIN" on
-        # the trustee's list) pass both, so one house is promoted twice. Known:
-        # AGENTS.md lists address-based dedup as deferred. Remove this marker
-        # when the promoter compares the house and not the spelling.
+    def test_two_records_of_one_house_become_one_live_lead(self):
+        # Was a pinned defect: auto_promoter's duplicate check was the
+        # pipeline key, then the exact (address, owner name) pair, so two
+        # records that print the owner differently ("ORLIN UMBERFOLD",
+        # "UMBERFOLD ORLIN") were both promoted. The promoter now compares the
+        # house (same address and county, or same parcel and house number),
+        # promotes the first by id and notes the live lead on the other.
         homes = [r["property_address"].lower() for r in self.final[LIVE] if r["source"] == "bot"]
         self.assertEqual(sorted(homes), sorted(set(homes)))
+        staged, live = by_id(self.final[STAGING]), by_id(self.final[LIVE], "pipeline_lead_key")
+        for first, second, how in (("twinA", "twinB", "address"), ("lotA", "lotB", "parcel")):
+            self.assertIn(seed.key_of(first), live, f"{first} was not promoted")
+            self.assertNotIn(seed.key_of(second), live, f"{second} was promoted")
+            row = staged[seed.ID[second]]
+            self.assertEqual(row["staging_status"], "pending")
+            note = row["phone_metadata"]["auto_promoter"]
+            self.assertEqual((note["not_promoted"], note["live_key"], note["live_id"], note["matched_on"]),
+                             ("house_already_live", seed.key_of(first), live[seed.key_of(first)]["id"], how))
+            # What the row held is still there, beside the note.
+            was = by_id(self.seeded[STAGING])[seed.ID[second]]["phone_metadata"]
+            self.assertEqual({k: row["phone_metadata"].get(k) for k in was}, was)
+        # Noted once, in the first run, and not written again.
+        noted = [(n, who(w["id"])) for n, run in enumerate(self.runs, start=1) for w in run["writes"]
+                 if w["bot"] == "auto_promoter" and w["table"] == STAGING and w["after"]["staging_status"] != "promoted"]
+        self.assertEqual(noted, [(1, who(seed.ID["twinB"])), (1, who(seed.ID["lotB"]))])
+        results = [next(b for b in run["bots"] if b["bot"] == "auto_promoter") for run in self.runs]
+        self.assertEqual([r["duplicates"] for r in results], [2, 2, 2])
 
     def test_a_card_marked_removed_or_on_hold_is_not_promoted(self):
         # Was a pinned defect: auto_promoter did not read

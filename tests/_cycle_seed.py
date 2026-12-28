@@ -88,6 +88,8 @@ STATE = {
     "continued":    (36, "a row graded as foreclosed whose sale was moved to a future date"),
     "graded":       (37, "a row graded a month ago as waiting for data, which now has a value"),
     "dncReady":     (38, "a foreclosure that meets the promotion rule, with a phone flagged do not call"),
+    "lotA":         (39, "one of two records on one county parcel (street written in full)"),
+    "lotB":         (40, "the other record on that parcel (street type left off)"),
 }
 NAMES = list(STATE)
 ID = {name: rid(number) for name, (number, _) in STATE.items()}
@@ -112,6 +114,7 @@ STAGING_COLUMNS = (
     "alternate_phones", "property_value", "property_value_source", "property_value_as_of", "year_built",
     "mortgage_balance", "trustee_sale_date", "distress_type", "admin_notes", "raw_payload", "phone_metadata",
     "source_url", "priority_score", "pretrace_generation",
+    "parcel_key",       # set by the database (site migration 20261226000100); a seed row sets it by hand
 )
 LIVE_COLUMNS = (
     "id", "source", "pipeline_lead_key", "created_at", "status", "property_address", "county", "full_name",
@@ -265,6 +268,13 @@ def staging(now: datetime):
     add("dncReady", trustee_sale_date=_day(today, 31), mortgage_balance=125000, phone="6155550138",
         phone_metadata={**seen(), "mortgage_signal": {"source": "nashville_ledger_extracted", "amount": 125000},
                         "dnc": True, "batchdata_skip_trace": {"primary_dnc": True, "primary_confidence": 0.9}}, **valued)
+    # One parcel, one house number, the street written two ways: the address
+    # rule keeps these apart (one names no street type), the parcel key joins them.
+    lot = {"trustee_sale_date": _day(today, 32), "mortgage_balance": 135000, "parcel_key": "davidson|SEEDPARCEL39"}
+    lot_signal = {"mortgage_signal": {"source": "nashville_ledger_extracted", "amount": 135000}}
+    add("lotA", property_address="139 Lotseed Lane, Nashville, TN 37000", phone_metadata={**seen(), **lot_signal}, **lot, **valued)
+    add("lotB", property_address="139 Lotseed, Nashville, TN 37000", owner_name_records="FOXHALLOW ORLIN",
+        phone_metadata={**seen(2), **lot_signal}, **lot, **valued)
     return rows
 
 
