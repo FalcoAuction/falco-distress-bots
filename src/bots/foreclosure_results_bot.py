@@ -15,6 +15,12 @@ database: the listed deeds above and the result of another record of the same
 house (_foreclosure_closer). It asks no county anything, so it also covers
 rows whose county checks have ended.
 
+Between the two, rows whose checks have ended with the county's own record
+read and no deed in it are marked "no_sale_recorded" (the rule is
+_foreclosure_outcome.no_sale_on_record). The second look still covers them,
+so a deed listed later turns one into a sale. Until migration 20261229000200
+allows the value the rows stay "unknown" and the health note says so.
+
 Capped in time, checks and Register pages; what
 does not fit is due again next run. Until migration 20261224000100 is applied
 it reports ok with a note and does nothing.
@@ -35,7 +41,8 @@ from dateutil.tz import gettz
 from . import _foreclosure_closer as closer
 from . import _foreclosure_readers as readers
 from ._base import BotBase, BotTimeout, _supabase
-from ._foreclosure_outcome import buyer_kind, checked, enrolled, lead_check, redated, settled
+from ._foreclosure_outcome import (CHECK_DAYS, NO_SALE, NO_SALE_REASON, buyer_kind, checked, enrolled, lead_check, no_sale_on_record,
+                                   redated, settled)
 from ._sale_events import missing_table
 from ._trustee_list_match import split_address, street_identity
 from ._trustee_list_owner import KEY as LIST_OWNER_KEY
@@ -63,12 +70,21 @@ CLOSER_DEED_PAGES = 4
 CLOSER_LEAD = LEAD_COLUMNS + ",county"
 CLOSER_NEAR = "id,county,property_address,parcel:raw_payload->>parcel,notice_parcel:raw_payload->extracted->>parcel"
 CLOSER_RESULT = "staging_id,outcome,buyer,price,deed_date,recorded_on,evidence_source,evidence_ref"
+# Marking "no sale recorded": two thin reads and one guarded update a run.
+NO_SALE_PER_RUN = 100
+NO_SALE_COLUMNS = "staging_id,county,sale_date,outcome,reason,open,next_check_on,last_checked_on,buyer,deed_date,recorded_on,evidence_ref"
+NO_SALE_MIGRATION = "migration 20261229000200"
 
 
 def missing_column(exc: Exception) -> bool:
     """PostgREST's answer while the parcel key migration has not been applied."""
     text = str(exc)
     return "42703" in text or "PGRST204" in text
+
+
+def value_refused(exc: Exception) -> bool:
+    """Postgres' answer while the outcome check does not allow the new value."""
+    return "23514" in str(exc)
 
 
 def central_day(stamp: Any) -> Optional[str]:
@@ -264,9 +280,40 @@ class ForeclosureResultsBot(BotBase):
         out: List[Dict[str, Any]] = []
         for side in ("gte", "lt"):
             if len(out) < room:
-                query = client.table(RESULTS).select("*").eq("open", False).eq("outcome", "unknown").gte("sale_date", since)
+                query = (client.table(RESULTS).select("*").eq("open", False).in_("outcome", ["unknown", NO_SALE])
+                         .gte("sale_date", since))
                 out += getattr(query, side)("staging_id", start).order("staging_id").limit(room - len(out)).execute().data or []
         return out
+
+    def record_no_sale(self, client, today: date) -> Dict[str, Any]:
+        """Mark ended rows whose last check read the county and found no deed.
+        Rows from before this step existed are picked up the same way. The
+        start moves with the day, as in _shut_unknown, so rows that can never
+        qualify do not hold the front of the list."""
+        ended = (today - timedelta(days=CHECK_DAYS[-1])).isoformat()
+        since = (today - timedelta(days=365)).isoformat()
+        start = f"{today.toordinal() % 16:x}0000000-0000-0000-0000-000000000000"
+        found: List[Dict[str, Any]] = []
+        for side in ("gte", "lt"):
+            if len(found) < NO_SALE_PER_RUN:
+                query = (client.table(RESULTS).select(NO_SALE_COLUMNS).eq("open", False).eq("outcome", "unknown")
+                         .eq("reason", NO_SALE_REASON).gte("sale_date", since).lte("sale_date", ended))
+                found += (getattr(query, side)("staging_id", start).order("staging_id")
+                          .limit(NO_SALE_PER_RUN - len(found)).execute().data or [])
+        ids = [r["staging_id"] for r in found if no_sale_on_record(r, readers.reader_for(r["county"]), today)]
+        notes: Dict[str, Any] = {"no_sale_left_unknown": len(found) - len(ids)} if len(found) > len(ids) else {}
+        if not ids:
+            return notes
+        try:
+            # The filters repeat the rule's own, so a row decided since the read is left alone.
+            done = (client.table(RESULTS).update({"outcome": NO_SALE, "updated_at": datetime.now(timezone.utc).isoformat()})
+                    .in_("staging_id", ids).eq("open", False).eq("outcome", "unknown").eq("reason", NO_SALE_REASON).execute().data)
+        except Exception as exc:  # noqa: BLE001
+            if not value_refused(exc):
+                raise
+            # One statement, so nothing was changed: every row is still unknown.
+            return {**notes, "no_sale_waiting_for": NO_SALE_MIGRATION, "no_sale_held_back": len(ids)}
+        return {**notes, "no_sale_marked": len(done or [])}
 
     def _listed(self, client, county: str, since: str) -> List[Dict[str, Any]]:
         """Listed trustee's deeds the weekly pass tied to a lead we held."""
@@ -352,7 +399,7 @@ class ForeclosureResultsBot(BotBase):
         self._save(client, book, after)
         rows.update({r["staging_id"]: r for r in after if r["staging_id"] in rows})
 
-        left = [i for i in ids if book[i]["outcome"] == "unknown"]
+        left = [i for i in ids if book[i]["outcome"] in ("unknown", NO_SALE)]
         events: Dict[str, List[Dict[str, Any]]] = {}
         for e in self._by_ids(client, "sale_date_events", "staging_id", left, "staging_id,kind,old_date,new_date"):
             events.setdefault(e["staging_id"], []).append(e)
@@ -360,7 +407,8 @@ class ForeclosureResultsBot(BotBase):
         for r in after:
             tally[f"closer_closed_{r['reason']}"] += 1
         for i in left:
-            tally[f"closer_unknown_{closer.cause(book[i], events.get(i, []), refused.get(i))}"] += 1
+            still = "no_sale" if book[i]["outcome"] == NO_SALE else "unknown"
+            tally[f"closer_{still}_{closer.cause(book[i], events.get(i, []), refused.get(i))}"] += 1
         return {**notes, "closer_closed": len(after), **tally}
 
     def _our_leads(self, client, today: date) -> List[Dict[str, Any]]:
@@ -391,6 +439,14 @@ class ForeclosureResultsBot(BotBase):
             rows = self._open(client)
             self.refresh(client, rows, today)
             notes.update(self.check(client, rows, today))
+            try:
+                if not self._late():
+                    notes.update(self.record_no_sale(client, today))
+            except BotTimeout:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                # Extra, like the second look: the checks above still count.
+                notes["no_sale_not_run"] = type(exc).__name__
             # Before the deed list: that step waits on the Register and may
             # use what is left of the run. Deeds listed today are read tomorrow.
             try:
