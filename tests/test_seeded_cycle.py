@@ -291,7 +291,7 @@ class SeededCycle(unittest.TestCase):
             for b in run["bots"]:
                 if b["bot"] in PAID:
                     want = {"parked_paid_data"}
-                elif b["bot"] == "davidson_tax_stack":
+                elif b["bot"] in ("davidson_tax_stack", "hmda_enricher"):
                     want = {"failed"}            # its one source is unreachable here, and it says so
                 elif b["bot"] == "comptroller_parcels":
                     want = {"no_data"}           # the weekly county files are not on disk here, as in CI
@@ -325,18 +325,25 @@ class SeededCycle(unittest.TestCase):
         self.assertEqual(self.final["trustee_deeds"], [])
         self.assertEqual([w for w in self.lead_writes() if w["bot"] in SOURCE_DOWN], [])
 
-    @unittest.expectedFailure
-    def test_DEFECT_hmda_enricher_reports_ok_when_the_geocoder_never_answered(self):
-        # hmda_enricher_bot._geocode() catches the failed request and returns
-        # None, and run() counts None as "no_tract". With the Census geocoder
-        # down for every lead the run ends status "ok", errors=0: an outage
-        # reads as "these addresses have no census tract". Nothing wrong is
-        # written to a lead; the health row and the alert are what is blind.
-        # Remove this marker when a run whose every lookup failed says so.
+    def test_hmda_enricher_says_so_when_the_geocoder_never_answered(self):
+        # Was a pinned defect: hmda_enricher_bot._geocode() caught the failed
+        # request and returned None, and run() counted None as "no_tract", so
+        # with the Census geocoder down for every lead the run ended "ok",
+        # errors=0. Nothing wrong was written to a lead; the health row and
+        # the alert were blind. A run whose every lookup failed is now
+        # "failed" and its health row names the source and the counts.
         tried = [t for t in self.outside.network if t.startswith("hmda_enricher")]
         self.assertTrue(tried)
         for run in self.runs:
-            self.assertNotEqual(next(b for b in run["bots"] if b["bot"] == "hmda_enricher")["status"], "ok")
+            self.assertEqual(next(b for b in run["bots"] if b["bot"] == "hmda_enricher")["status"], "failed")
+        rows = [r for r in self.final["bot_run_health"] if r["bot_source"] == "hmda_enricher"]
+        self.assertEqual(len(rows), 3)
+        for r in rows:
+            self.assertEqual(r["status"], "failed")
+            self.assertTrue(r["error_message"].startswith("source_not_read: the Census geocoder answered none of "))
+            self.assertGreater(r["notes"]["geocoder_asked"], 0)
+            self.assertEqual(r["notes"]["geocoder_not_read"], r["notes"]["geocoder_asked"])
+            self.assertNotIn("geocoder_read_on", r["notes"])
 
     def test_paid_and_sending_clients_are_never_reached(self):
         self.assertEqual(self.outside.paid, [])
