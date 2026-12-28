@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from ._base import BotBase, _supabase
-from ._slim_read import STAGING, full_rows, in_play
+from ._slim_read import STAGING, WorkWindow, full_rows, window_pages
 from ._field_confidence import phone_trust
 from ._provenance import record_field
 
@@ -201,6 +201,11 @@ class PhoneResolverBot(BotBase):
     expected_min_yield = 1
     max_leads_per_run = 5000
 
+    # Writes a run. The scan now moves through the whole table, so a window
+    # of notices never read before could otherwise be thousands of writes in
+    # a run. The window stops here and the next run goes on from that row.
+    max_writes_per_run = 500
+
     def scrape(self) -> List[Any]:
         return []
 
@@ -237,10 +242,9 @@ class PhoneResolverBot(BotBase):
 
         try:
             for table in ("homeowner_requests", "homeowner_requests_staging"):
-                rows = self._candidates(client, table)
-                self.logger.info(f"{table}: {len(rows)} candidates lacking phone")
-
-                for row in rows[:self.max_leads_per_run]:
+                for row in self._candidates(client, table):
+                    if resolved >= self.max_writes_per_run:
+                        break
                     candidates = self._gather_candidates(row)
                     if not candidates:
                         no_phones_found += 1
@@ -293,50 +297,49 @@ class PhoneResolverBot(BotBase):
             "fetched": resolved + no_phones_found + already_had,
         }
 
-    def _candidates(self, client, table: str) -> List[Dict[str, Any]]:
-        # PostgREST caps .limit() at 1000 — paginate. Also: staging uses
-        # `bot_source`, live uses `source`; pick the right column per table.
-        out = []
-        PAGE_SIZE = 1000
-        MAX_PAGES = 10
+    def _candidates(self, client, table: str):
+        """The next max_leads_per_run rows by id after the row the last run
+        finished, starting over at the end of the table. The old read was the
+        first max_leads_per_run rows by id every run, so on a table larger
+        than that the rest was never read.
+
+        Staging uses `bot_source`, live uses `source`. Staging: the window is
+        id and status only; the payload is read a batch at a time for the
+        rows that are not rejected, as the caller reaches them, so a run that
+        stops at its write cap has not downloaded the rest. The cursor passes
+        a row only when the caller asks for the one after it."""
         src_col = "bot_source" if table == "homeowner_requests_staging" else "source"
         select = (
             f"id, phone, raw_payload, phone_metadata, admin_notes, "
             f"{src_col}, distress_type"
         )
-        for page in range(MAX_PAGES):
-            try:
-                # Staging: page over id and status only, then read the
-                # payload for the rows that are not rejected. The window
-                # (first rows by id) is the same as before.
-                q = (
-                    client.table(table)
-                    .select("id, staging_status" if table == STAGING else select)
-                    .order("id")
-                    .range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE - 1)
-                    .execute()
-                )
-                rows = getattr(q, "data", None) or []
-                if not rows:
-                    break
-                fetched = len(rows)
-                if table == STAGING:
-                    room = self.max_leads_per_run - page * PAGE_SIZE
-                    wanted = [r["id"] for r in rows[:room] if in_play(r)]
-                    full = full_rows(client, table, select, wanted)
-                    rows = [full[i] for i in wanted if i in full]
-                # Normalize so callers can read .bot_source uniformly
-                for r in rows:
-                    if "source" in r and "bot_source" not in r:
-                        r["bot_source"] = r["source"]
-                out.extend(rows)
-                # Rows past max_leads_per_run were never worked.
-                if fetched < PAGE_SIZE or (page + 1) * PAGE_SIZE >= self.max_leads_per_run:
-                    break
-            except Exception as e:
-                self.logger.warning(f"candidate query on {table} page {page} failed: {e}")
-                break
-        return out
+        page_size, max_pages = window_pages(self.max_leads_per_run)
+        try:
+            window = WorkWindow(client, table, "id, staging_status" if table == STAGING else select,
+                                lambda r: True, name=self.name, max_rows=self.max_leads_per_run,
+                                page_size=page_size, max_pages=max_pages)
+        except Exception as e:
+            self.logger.warning(f"candidate query on {table} failed: {e}")
+            return
+        self.logger.info(f"{table}: {len(window)} rows in this window")
+        try:
+            for start in range(0, len(window.rows), 100):
+                batch = window.rows[start:start + 100]
+                full = (full_rows(client, table, select, [r["id"] for r in batch]) if table == STAGING
+                        else {r["id"]: r for r in batch})
+                for light in batch:
+                    row = full.get(light["id"])
+                    if row is not None:
+                        # Normalize so callers can read .bot_source uniformly
+                        if "source" in row and "bot_source" not in row:
+                            row["bot_source"] = row["source"]
+                        yield row
+                    window.done(light["id"])
+            window.finish()
+        finally:
+            # Stopped part way (the write cap, an error in the caller): keep
+            # the rows already finished.
+            window.save()
 
     def _gather_candidates(self, row: Dict[str, Any]) -> List[Dict[str, Any]]:
         """Walk every harvest source for this row, return unioned list."""

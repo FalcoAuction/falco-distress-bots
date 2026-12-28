@@ -51,7 +51,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from ._base import BotBase, _supabase
 from ._provenance import record_field
-from ._slim_read import STAGING, in_play, paths, phone_metadata_now, unpack
+from ._slim_read import STAGING, WorkWindow, in_play, paths, phone_metadata_now, unpack, window_pages
 
 # The raw_payload keys _compute reads for the owner mailing address.
 MAILING_KEYS = ("rutherford_arcgis", "shelby_arcgis", "williamson_inigo", "padctn", "tpad", "mailing_address")
@@ -148,6 +148,12 @@ class SkipTraceEnricherBot(BotBase):
 
     max_leads_per_run = 5000
 
+    # Writes a run. The scan now moves through the whole table, so a window
+    # of rows never tagged before would otherwise be one read and one write
+    # each, thousands in a run. The window stops here and the next run goes on
+    # from that row.
+    max_writes_per_run = 500
+
     def scrape(self) -> List[Any]:
         return []
 
@@ -180,7 +186,10 @@ class SkipTraceEnricherBot(BotBase):
                 rows = self._candidates(client, table)
                 self.logger.info(f"{table}: {len(rows)} candidates")
 
-                for row in rows[:self.max_leads_per_run]:
+                for row in rows:
+                    if tagged >= self.max_writes_per_run:
+                        rows.save()
+                        break
                     if not in_play(row):
                         continue
                     skip_meta = self._compute(row)
@@ -243,41 +252,28 @@ class SkipTraceEnricherBot(BotBase):
             "fetched": tagged + skipped,
         }
 
-    def _candidates(self, client, table: str) -> List[Dict[str, Any]]:
-        # PostgREST caps .limit() at 1000 — paginate so the full corpus
-        # gets skip-traced.
+    def _candidates(self, client, table: str):
+        # The next max_leads_per_run rows with an address, by id, after the
+        # row the last run finished, starting over at the end of the table.
+        # The old read was the first max_leads_per_run of them every run, so
+        # on a table larger than that the rest was never tagged.
         #
         # Light scan: the mailing-address records _compute reads and the
-        # prior tag, not the whole raw_payload and phone_metadata. Rows past
-        # max_leads_per_run were never worked, so they are not read.
-        out = []
-        PAGE_SIZE = 1000
-        MAX_PAGES = 10
+        # prior tag, not the whole raw_payload and phone_metadata.
         cols = ("id, property_address, " + paths("raw_payload", MAILING_KEYS, "rp_")
                 + ", pm_skip_trace:phone_metadata->skip_trace"
                 + (", staging_status" if table == STAGING else ""))
-        for page in range(MAX_PAGES):
-            try:
-                q = (
-                    client.table(table)
-                    .select(cols)
-                    .not_.is_("property_address", "null")
-                    .order("id")
-                    .range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE - 1)
-                    .execute()
-                )
-                rows = getattr(q, "data", None) or []
-                if not rows:
-                    break
-                for r in rows:
-                    r["raw_payload"] = unpack(r, MAILING_KEYS, "rp_")
-                out.extend(rows)
-                if len(rows) < PAGE_SIZE or len(out) >= self.max_leads_per_run:
-                    break
-            except Exception as e:
-                self.logger.warning(f"candidate query on {table} page {page} failed: {e}")
-                break
-        return out
+        page_size, max_pages = window_pages(self.max_leads_per_run)
+        try:
+            window = WorkWindow(client, table, cols, lambda r: True, name=self.name,
+                                max_rows=self.max_leads_per_run, page_size=page_size, max_pages=max_pages,
+                                refine=lambda q: q.not_.is_("property_address", "null"))
+        except Exception as e:
+            self.logger.warning(f"candidate query on {table} failed: {e}")
+            return []
+        for r in window.rows:
+            r["raw_payload"] = unpack(r, MAILING_KEYS, "rp_")
+        return window
 
     def _compute(self, row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         """Extract owner mailing from any scraped assessor blob and compute

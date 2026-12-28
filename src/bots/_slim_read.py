@@ -22,9 +22,11 @@ def live_only(query):
     """The same rule as in_play(), applied by the database: rejected staging
     rows are not sent at all. A row with no status stays in, as in_play()
     keeps it (a plain neq would drop it). Add it only where every rejected
-    row was already discarded by the code that reads the result, and only
-    to a scan that reads to the end: on a scan that stops after N rows it
-    would change which rows the run reaches."""
+    row was already discarded by the code that reads the result. On a scan
+    that stops after N rows it changes which rows the run reaches: the N
+    rows are all live ones, so anything the caller does per row must be
+    capped by something other than the size of the scan (bounded_candidates
+    caps it with max_rows)."""
     return query.or_("staging_status.is.null,staging_status.neq.rejected")
 
 
@@ -66,11 +68,23 @@ def unpack(row: Dict[str, Any], keys: Iterable[str], prefix: str) -> Dict[str, A
     return out
 
 
-def bounded_candidates(client, table, columns, predicate, *, name, max_rows=150, page_size=250, max_pages=8, state_dir=None, priority_dates=False):
+def _save_cursor(path, after):
+    import json
+    temp = path.with_suffix(".tmp")
+    temp.write_text(json.dumps({"after": after}))
+    temp.replace(path)
+
+
+def bounded_candidates(client, table, columns, predicate, *, name, max_rows=150, page_size=250, max_pages=8, state_dir=None, priority_dates=False, refine=None, hold=None):
     """Primary-key scans only; rotate bounded windows, filter locally, never hide read failures.
 
     Progress is a candidate-scan cursor, not a claim that matching work completed.
     A full cycle revisits failures and changed records. No record is deleted.
+
+    refine: applied to each window query (live_only, a not-null filter), so
+    the pages hold only rows the caller can use. max_rows still caps what is
+    returned. hold: a dict that receives the cursor file, where this window
+    started and where it ended, in place of saving the cursor (WorkWindow).
     """
     import json
     from pathlib import Path
@@ -79,6 +93,7 @@ def bounded_candidates(client, table, columns, predicate, *, name, max_rows=150,
     root.mkdir(parents=True, exist_ok=True)
     path = root / (name + "-" + table + ".json")
     after = json.loads(path.read_text()).get("after") if path.exists() else None
+    began_after = after
     start = time.monotonic()
     selected, read, byte_count, pages = [], 0, 0, 0
     if priority_dates and table == STAGING:
@@ -95,6 +110,8 @@ def bounded_candidates(client, table, columns, predicate, *, name, max_rows=150,
     selected_ids = {r["id"] for r in selected}
     for _ in range(max_pages):
         q = client.table(table).select(columns).order("id").limit(page_size)
+        if refine:
+            q = refine(q)
         if after:
             q = q.gt("id", after)
         page = q.execute().data or []
@@ -119,9 +136,10 @@ def bounded_candidates(client, table, columns, predicate, *, name, max_rows=150,
             after = None
             break
     # No checkpoint is advanced if any page throws.
-    temp = path.with_suffix(".tmp")
-    temp.write_text(json.dumps({"after": after}))
-    temp.replace(path)
+    if hold is None:
+        _save_cursor(path, after)
+    else:
+        hold.update(path=path, start=began_after, after=after)
     metrics = {"reader": name, "table": table, "rows": read, "pages": pages,
                "json_bytes": byte_count, "selected": len(selected), "seconds": round(time.monotonic() - start, 3),
                "cycle_complete": after is None}
@@ -131,3 +149,52 @@ def bounded_candidates(client, table, columns, predicate, *, name, max_rows=150,
         f.write(json.dumps(metrics) + "\n")
     print("[candidate_read] " + json.dumps(metrics))
     return selected
+
+
+class WorkWindow:
+    """bounded_candidates for a reader that writes to the rows it is handed.
+
+    Same windows and the same cursor file. The difference is when the cursor
+    moves: only past rows the caller has finished, saved every `every` rows
+    and at the end. A run stopped part way (the runner's per-bot cap, the
+    caller's own write cap, a crash) starts the next run at the first
+    unfinished row instead of skipping the rest of its window until the
+    next cycle. Iterate it, or walk .rows and call done() and finish().
+    """
+
+    def __init__(self, client, table, columns, predicate, *, every=250, **kw):
+        self._hold: Dict[str, Any] = {}
+        self.rows = bounded_candidates(client, table, columns, predicate, hold=self._hold, **kw)
+        self.reached = self._hold["start"]
+        self._every, self._done = every, 0
+
+    def __len__(self):
+        return len(self.rows)
+
+    def __iter__(self):
+        for row in self.rows:
+            yield row
+            self.done(row["id"])
+        self.finish()
+
+    def done(self, row_id):
+        """The caller has finished this row (asked for the next one)."""
+        self.reached = row_id
+        self._done += 1
+        if self._done % self._every == 0:
+            self.save()
+
+    def finish(self):
+        """Every row handed out is finished: move to where the scan ended
+        (the start of the table again when it reached the end)."""
+        self.reached = self._hold["after"]
+        self.save()
+
+    def save(self):
+        _save_cursor(self._hold["path"], self.reached)
+
+
+def window_pages(budget, page=1000):
+    """(page_size, max_pages) that read at most `budget` rows a run."""
+    size = max(1, min(page, budget))
+    return size, max(1, budget // size)
