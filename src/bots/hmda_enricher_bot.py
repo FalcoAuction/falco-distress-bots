@@ -50,8 +50,10 @@ import requests
 
 from ._base import BotBase, _supabase
 from ._provenance import record_field
+from ._source_access import not_read_text
 from . import _assessor_sale_data
 from . import _ffiec_panel
+from ._source_timing import CENTRAL
 
 
 # All 41 Middle TN counties (free enrichment; paid bots keep their own lists).
@@ -121,6 +123,10 @@ class HmdaEnricherBot(BotBase):
         self._hmda_cache: Dict[Tuple[str, int], List[Dict[str, str]]] = {}
         self._gleif_cache: Dict[str, Optional[str]] = {}
         self._tract_cache: Dict[str, Optional[str]] = {}
+        # Addresses the geocoder was asked for, and those it did not answer.
+        # "No tract for this address" is an answer; a failed request is not.
+        self._geocode_asked = 0
+        self._geocode_unanswered: set = set()
         self._sale_cache: Dict[Tuple[str, str], Dict[str, Any]] = {}
         self._session = requests.Session()
         # CFPB ffiec.cfpb.gov has an Akamai WAF that 403s "Mozilla/5.0".
@@ -174,6 +180,7 @@ class HmdaEnricherBot(BotBase):
         single_match = 0
         multi_match = 0
         no_tract = 0
+        geocode_failed = 0
         no_anchor = 0
         no_match = 0
         errors = 0
@@ -192,7 +199,12 @@ class HmdaEnricherBot(BotBase):
                 # 1) Geocode → census tract
                 tract = self._geocode(addr)
                 if not tract:
-                    no_tract += 1
+                    if addr in self._geocode_unanswered:
+                        # The request failed: this lead was not looked up.
+                        geocode_failed += 1
+                        errors += 1
+                    else:
+                        no_tract += 1
                     continue
 
                 # 2) Get exact sale data (sale_date + sale_price + deed
@@ -375,17 +387,26 @@ class HmdaEnricherBot(BotBase):
             return self._wrap(
                 started, attempted, single_match, multi_match,
                 no_tract, no_anchor, no_match, errors,
-                status="failed", error=err,
+                status="failed", error=err, geocode_failed=geocode_failed,
             )
 
         self.logger.info(
             f"attempted={attempted} single={single_match} multi={multi_match} "
             f"no_tract={no_tract} no_anchor={no_anchor} no_match={no_match} "
-            f"errors={errors}"
+            f"geocode_failed={geocode_failed} errors={errors}"
         )
+        status, error = "ok", None
+        asked, unanswered = self._geocode_asked, len(self._geocode_unanswered)
+        if asked and unanswered == asked:
+            # The source did not answer once: nothing was learned about any
+            # address, so the run is not "ok" with a pile of "no tract".
+            status = "failed"
+            error = (f"source_not_read: the Census geocoder answered none of {asked} lookups. "
+                     + self._geocoder_last_read(client)).strip()
         return self._wrap(
             started, attempted, single_match, multi_match,
             no_tract, no_anchor, no_match, errors,
+            status=status, error=error, geocode_failed=geocode_failed,
         )
 
     # ── candidates ────────────────────────────────────────────────────────
@@ -478,8 +499,13 @@ class HmdaEnricherBot(BotBase):
 
     # ── Census geocoder ──────────────────────────────────────────────────
     def _geocode(self, address: str) -> Optional[str]:
+        """Census tract of an address, or None. None with the address in
+        _geocode_unanswered means the request failed (refused, timed out, an
+        error page); None without it means the geocoder answered and has no
+        match or no tract. Either is kept for the run: no second request."""
         if address in self._tract_cache:
             return self._tract_cache[address]
+        self._geocode_asked += 1
         try:
             r = self._session.get(
                 CENSUS_GEOCODER,
@@ -492,6 +518,9 @@ class HmdaEnricherBot(BotBase):
                 timeout=15,
             )
             data = r.json()
+            if r.status_code != 200 or not isinstance(data, dict) or not isinstance(data.get("result"), dict):
+                # An error page that happens to be JSON is not "no match".
+                raise ValueError(f"HTTP {r.status_code}")
             matches = data.get("result", {}).get("addressMatches", [])
             if not matches:
                 self._tract_cache[address] = None
@@ -506,8 +535,25 @@ class HmdaEnricherBot(BotBase):
             return geoid
         except Exception as e:
             self.logger.warning(f"geocode failed: {type(e).__name__}")
+            self._geocode_unanswered.add(address)
             self._tract_cache[address] = None
             return None
+
+    def _geocoder_last_read(self, client) -> str:
+        """"The Census geocoder has not been read since DATE." from the last
+        run that says it got an answer, or "" when no run on file says so
+        (runs before this note was kept say nothing either way)."""
+        try:
+            rows = (client.table("bot_run_health").select("notes").eq("bot_source", self.name)
+                    .eq("status", "ok").order("started_at", desc=True).limit(20).execute().data) or []
+        except Exception as e:  # noqa: BLE001
+            self.logger.warning(f"last geocoder read not found: {type(e).__name__}")
+            return ""
+        for row in rows:
+            day = (row.get("notes") or {}).get("geocoder_read_on") if isinstance(row.get("notes"), dict) else None
+            if day:
+                return not_read_text("The Census geocoder", {"not_read_since": str(day)[:10]})
+        return ""
 
     # ── HMDA fetch + cache ────────────────────────────────────────────────
     def _hmda(self, county_fips: str, year: int) -> List[Dict[str, str]]:
@@ -662,14 +708,23 @@ class HmdaEnricherBot(BotBase):
 
     def _wrap(self, started, attempted, single, multi,
                 no_tract, no_anchor, no_match, errors,
-                status: str = "ok", error: Optional[str] = None) -> Dict[str, Any]:
+                status: str = "ok", error: Optional[str] = None,
+                geocode_failed: int = 0) -> Dict[str, Any]:
         finished = datetime.now(timezone.utc)
         matched = single + multi
+        # Counts only. A partial outage stays "ok" and shows here; the day of
+        # the last answer is what a later outage's "not read since" quotes.
+        asked, unanswered = self._geocode_asked, len(self._geocode_unanswered)
+        notes: Optional[Dict[str, Any]] = None
+        if asked:
+            notes = {"geocoder_asked": asked, "geocoder_not_read": unanswered}
+            if unanswered < asked:
+                notes["geocoder_read_on"] = finished.astimezone(CENTRAL).date().isoformat()
         self._report_health(
             status=status, started_at=started, finished_at=finished,
             fetched_count=attempted, parsed_count=matched,
             staged_count=matched, duplicate_count=0,
-            error_message=error,
+            error_message=error, notes=notes,
         )
         return {
             "name": self.name, "status": status,
@@ -677,6 +732,8 @@ class HmdaEnricherBot(BotBase):
             "single_match": single, "multi_match": multi,
             "no_tract": no_tract, "no_anchor": no_anchor,
             "no_match": no_match, "errors": errors,
+            "geocode_failed": geocode_failed,
+            "geocoder_asked": asked, "geocoder_not_read": unanswered,
             "error": error,
             "staged": matched, "duplicates": 0, "fetched": attempted,
         }

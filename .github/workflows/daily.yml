@@ -35,6 +35,10 @@ jobs:
       FALCO_PAID_DATA_ENABLED: "0"
       FALCO_OUTREACH_ENABLED: "0"
       FALCO_ENABLE_LEGACY_STAGES: "0"
+      # New leads first in the five rotating scanners. Off until the site
+      # migration 20261230000300 (index on staged_at, id) is applied; then
+      # set the repository variable FALCO_NEW_LEAD_LANE to 1.
+      FALCO_NEW_LEAD_LANE: ${{ vars.FALCO_NEW_LEAD_LANE || '0' }}
       # ===== Bot scrapers (write directly to Supabase) =====
       # Bots ingest leads from public sources and upsert into the
       # falco-site Supabase homeowner_requests table. The dialer + /admin

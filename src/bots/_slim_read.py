@@ -68,11 +68,25 @@ def unpack(row: Dict[str, Any], keys: Iterable[str], prefix: str) -> Dict[str, A
     return out
 
 
-def _save_cursor(path, after):
+def _save_cursor(path, after, **counts):
     import json
     temp = path.with_suffix(".tmp")
-    temp.write_text(json.dumps({"after": after}))
+    temp.write_text(json.dumps({"after": after, **counts}))
     temp.replace(path)
+
+
+def _cycle_counts(base, last, passed, at_end):
+    """What the cursor file says about the pass through the table, so the
+    CRM can show how far a scanner has walked without counting the table.
+
+    cycle_rows: rows the cursor has passed since it last stood at the start.
+    None when that was not counted from the start (a cursor file written
+    before these counts existed): a part count would read as a small table.
+    last_cycle_rows: how many rows the last pass counted end to end.
+    """
+    if at_end:
+        return {"cycle_rows": 0, "last_cycle_rows": last if base is None else base + passed}
+    return {"cycle_rows": None if base is None else base + passed, "last_cycle_rows": last}
 
 
 def bounded_candidates(client, table, columns, predicate, *, name, max_rows=150, page_size=250, max_pages=8, state_dir=None, priority_dates=False, refine=None, hold=None):
@@ -92,8 +106,13 @@ def bounded_candidates(client, table, columns, predicate, *, name, max_rows=150,
     root = Path(state_dir or "data/candidate_cursors")
     root.mkdir(parents=True, exist_ok=True)
     path = root / (name + "-" + table + ".json")
-    after = json.loads(path.read_text()).get("after") if path.exists() else None
+    saved = json.loads(path.read_text()) if path.exists() else {}
+    after = saved.get("after")
     began_after = after
+    # Counted from the start of the table, or not counted at all.
+    base = saved.get("cycle_rows", 0 if after is None else None)
+    last_total = saved.get("last_cycle_rows")
+    passed_ids = []
     start = time.monotonic()
     selected, read, byte_count, pages = [], 0, 0, 0
     if priority_dates and table == STAGING:
@@ -125,6 +144,7 @@ def bounded_candidates(client, table, columns, predicate, *, name, max_rows=150,
             if after and row["id"] <= after:
                 raise RuntimeError("Candidate cursor did not advance")
             after = row["id"]
+            passed_ids.append(after)
             if row["id"] not in selected_ids and in_play(row) and predicate(row):
                 selected.append(row)
                 selected_ids.add(row["id"])
@@ -137,9 +157,10 @@ def bounded_candidates(client, table, columns, predicate, *, name, max_rows=150,
             break
     # No checkpoint is advanced if any page throws.
     if hold is None:
-        _save_cursor(path, after)
+        _save_cursor(path, after, **_cycle_counts(base, last_total, len(passed_ids), after is None))
     else:
-        hold.update(path=path, start=began_after, after=after)
+        hold.update(path=path, start=began_after, after=after, ids=passed_ids, base=base,
+                    last_total=last_total, read=read)
     metrics = {"reader": name, "table": table, "rows": read, "pages": pages,
                "json_bytes": byte_count, "selected": len(selected), "seconds": round(time.monotonic() - start, 3),
                "cycle_complete": after is None}
@@ -151,6 +172,97 @@ def bounded_candidates(client, table, columns, predicate, *, name, max_rows=150,
     return selected
 
 
+RECENT_HOURS = 48
+RECENT_ROWS = 500          # new leads a reader takes first, a run, at most
+# The new-lead pass asks for rows by staged_at. Without the index on
+# (staged_at, id) that is a read of the whole table, so the pass stays off
+# until the operator says the index is in place.
+RECENT_SWITCH = "FALCO_NEW_LEAD_LANE"
+
+# {reader name: how far its staging window got this run}. Ids and counts
+# only. BotBase._report_health saves it with the run (notes.scan) and the
+# CRM's Data health page reads it from there.
+SCAN_STATS: Dict[str, Dict[str, Any]] = {}
+
+
+def recent_lane_on() -> bool:
+    import os
+    return os.environ.get(RECENT_SWITCH, "").strip() == "1"
+
+
+def _when(text):
+    from datetime import datetime
+    try:
+        at = datetime.fromisoformat(str(text).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return at if at.tzinfo else None
+
+
+class _RecentPass:
+    """Staging rows staged in the last RECENT_HOURS that this reader has not
+    been handed yet, oldest first, at most `limit` of them.
+
+    Its own small cursor (the staged_at and id of the last row finished), so
+    a row the reader could do nothing with is not read again every run and a
+    busy day is worked through in order. The rotation cursor is not touched:
+    these rows are met again when the rotation reaches them, like any other.
+    Two reads at most, both on (staged_at, id).
+    """
+
+    def __init__(self, client, table, columns, predicate, *, name, limit, refine=None, state_dir=None):
+        import json
+        from datetime import datetime, timedelta, timezone
+        from pathlib import Path
+        root = Path(state_dir or "data/candidate_cursors")
+        root.mkdir(parents=True, exist_ok=True)
+        self.path = root / f"{name}-{table}-recent.json"
+        saved = json.loads(self.path.read_text()) if self.path.exists() else {}
+        cutoff = datetime.now(timezone.utc) - timedelta(hours=RECENT_HOURS)
+        at, last_id = saved.get("staged_at"), saved.get("id")
+        seen = _when(at) if at and last_id else None
+        if seen is None or seen < cutoff:
+            at = last_id = None
+
+        def ask(shape, n):
+            q = client.table(table).select(columns + ", staged_at")
+            if refine:
+                q = refine(q)
+            return shape(q).limit(n).execute().data or []
+
+        page = []
+        if at:
+            # Rows staged in one insert share a timestamp to the microsecond:
+            # finish that timestamp by id before moving to later ones.
+            page = ask(lambda q: q.eq("staged_at", at).gt("id", last_id).order("id"), limit)
+        if len(page) < limit:
+            later = (lambda q: q.gt("staged_at", at)) if at else (lambda q: q.gte("staged_at", cutoff.isoformat()))
+            page += ask(lambda q: later(q).order("staged_at").order("id"), limit - len(page))
+        self.read = len(page)
+        self.rows, self.marks, self._place = [], {}, {}
+        self.last = self.reached = None
+        self.passed = 0
+        for place, row in enumerate(page, 1):
+            self.last = (row.pop("staged_at", None), row["id"])
+            if in_play(row) and predicate(row):
+                self.rows.append(row)
+                self.marks[row["id"]], self._place[row["id"]] = self.last, place
+
+    def done(self, row_id):
+        self.reached, self.passed = self.marks[row_id], self._place[row_id]
+
+    def finish(self):
+        if self.last:
+            self.reached, self.passed = self.last, self.read
+
+    def save(self):
+        if self.reached and self.reached[0]:
+            import json
+            temp = self.path.with_suffix(".tmp")
+            temp.write_text(json.dumps({"staged_at": self.reached[0], "id": self.reached[1]}))
+            temp.replace(self.path)
+
+
 class WorkWindow:
     """bounded_candidates for a reader that writes to the rows it is handed.
 
@@ -159,14 +271,47 @@ class WorkWindow:
     and at the end. A run stopped part way (the runner's per-bot cap, the
     caller's own write cap, a crash) starts the next run at the first
     unfinished row instead of skipping the rest of its window until the
-    next cycle. Iterate it, or walk .rows and call done() and finish().
+    next cycle. Iterate it, or walk .rows in order and call done() and
+    finish().
+
+    recent_rows: on staging, hand out up to this many rows staged in the
+    last 48 hours first (_RecentPass), so a new lead does not wait a whole
+    cycle. They count against the same budget: the rotation reads that many
+    fewer rows this run, and never more than half the budget goes to new
+    leads, so the rotation always moves. A row handed out there is left out
+    of this run's rotation rows.
     """
 
-    def __init__(self, client, table, columns, predicate, *, every=250, **kw):
+    def __init__(self, client, table, columns, predicate, *, every=250, recent_rows=RECENT_ROWS, **kw):
         self._hold: Dict[str, Any] = {}
-        self.rows = bounded_candidates(client, table, columns, predicate, hold=self._hold, **kw)
+        self._name, self._staging = kw["name"], table == STAGING
+        self._recent = None
+        if self._staging:
+            SCAN_STATS.pop(self._name, None)
+        pages = kw.get("max_pages", 8)
+        budget = kw.get("page_size", 250) * pages
+        limit = min(recent_rows, budget // 2)
+        if self._staging and limit > 0:
+            if not recent_lane_on():
+                print(f"[candidate_read] {self._name}: new-lead pass is off ({RECENT_SWITCH} is not 1)")
+            else:
+                try:
+                    self._recent = _RecentPass(client, table, columns, predicate, name=self._name, limit=limit,
+                                               refine=kw.get("refine"), state_dir=kw.get("state_dir"))
+                except Exception as e:
+                    # The rotation still runs and reaches these rows in turn.
+                    print(f"[candidate_read] {self._name}: new-lead pass not read ({type(e).__name__})")
+        first = self._recent.rows if self._recent else []
+        if self._recent and self._recent.read:
+            left = budget - self._recent.read
+            kw["page_size"], kw["max_pages"] = (left // pages, pages) if left >= pages else (left, 1)
+            kw["max_rows"] = max(1, kw.get("max_rows", 150) - len(first))
+            taken, rule = set(self._recent.marks), predicate
+            predicate = lambda r: r["id"] not in taken and rule(r)  # noqa: E731
+        self.rows = first + bounded_candidates(client, table, columns, predicate, hold=self._hold, **kw)
         self.reached = self._hold["start"]
-        self._every, self._done = every, 0
+        self._every, self._done, self._finished = every, 0, False
+        self._note(0, False)
 
     def __len__(self):
         return len(self.rows)
@@ -179,7 +324,12 @@ class WorkWindow:
 
     def done(self, row_id):
         """The caller has finished this row (asked for the next one)."""
-        self.reached = row_id
+        if self._recent and row_id in self._recent.marks:
+            self._recent.done(row_id)
+        else:
+            if self._recent:
+                self._recent.finish()       # every new-lead row came before this one
+            self.reached = row_id
         self._done += 1
         if self._done % self._every == 0:
             self.save()
@@ -187,11 +337,31 @@ class WorkWindow:
     def finish(self):
         """Every row handed out is finished: move to where the scan ended
         (the start of the table again when it reached the end)."""
-        self.reached = self._hold["after"]
+        if self._recent:
+            self._recent.finish()
+        self.reached, self._finished = self._hold["after"], True
         self.save()
 
     def save(self):
-        _save_cursor(self._hold["path"], self.reached)
+        from bisect import bisect_right
+        ids = self._hold["ids"]
+        passed = len(ids) if self._finished else (bisect_right(ids, self.reached) if self.reached else 0)
+        at_end = self._finished and self._hold["after"] is None
+        _save_cursor(self._hold["path"], self.reached,
+                     **_cycle_counts(self._hold["base"], self._hold["last_total"], passed, at_end))
+        if self._recent:
+            self._recent.save()
+        self._note(passed, at_end)
+
+    def _note(self, passed, at_end):
+        if not self._staging:
+            return
+        counts = _cycle_counts(self._hold["base"], self._hold["last_total"], passed, at_end)
+        SCAN_STATS[self._name] = {
+            "after": self.reached, "at_end": at_end, "read": self._hold["read"], "passed": passed, **counts,
+            "new_read": self._recent.read if self._recent else 0,
+            "new_passed": self._recent.passed if self._recent else 0,
+        }
 
 
 def window_pages(budget, page=1000):

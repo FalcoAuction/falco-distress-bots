@@ -12,8 +12,15 @@ pass):
   - property_value (AVM) set
   - distress_type set (not null)
   - non-foreclosure: trusted owner phone or a named professional contact
+  - review card (raw_payload.pilot_review), when there is one, is not
+    routed "removed" or "research_hold"
   - NOT a duplicate of an existing live lead (match by
     pipeline_lead_key OR property_address+owner_name)
+  - NOT the same house as a live lead, however the owner or the street is
+    written (_same_property: same normalized address and county, or same
+    county parcel key with the same house number and unit). Such a row
+    stays where it is and phone_metadata.auto_promoter says which live
+    lead it duplicates.
 
 For each promotable staging lead:
   1. INSERT into homeowner_requests with translated columns
@@ -44,6 +51,8 @@ from ._base import BotBase, _supabase
 from ._provenance import record_field
 from ._address import is_natural_person
 from ._paid import paid_data_enabled
+from ._same_property import home, property_key
+from ._slim_read import phone_metadata_now
 from ._field_confidence import phone_trust
 from ._warn_gate import is_tn_warn
 from ._land_qualification import land_gate
@@ -105,6 +114,54 @@ def _is_defensible(pm: Dict[str, Any]) -> tuple:
     return False, ""
 
 
+# Review card routes (_pilot_review.ROUTES) that keep a row out of the live
+# table: "removed" is out of pursuit, "research_hold" has a named fact still
+# unchecked. The other routes, and a row with no card, promote as before.
+REVIEW_REFUSED = ("removed", "research_hold")
+
+
+def review_refusal(row: Dict[str, Any]) -> Optional[str]:
+    """The route of the row's review card when that route refuses promotion,
+    else None. Read on every run and stored nowhere, so a row whose hold
+    lifts is promoted by the next run."""
+    raw = row.get("raw_payload")
+    card = raw.get("pilot_review") if isinstance(raw, dict) else None
+    route = card.get("route") if isinstance(card, dict) else None
+    return route if route in REVIEW_REFUSED else None
+
+
+# Where a staged row says it was not promoted because its house is already
+# live: phone_metadata[NOTE_KEY] = {"not_promoted": HOUSE_LIVE, "live_key",
+# "live_id", "matched_on": "address" | "parcel", "noted_at"}. The row keeps
+# its status, its flags and its phones, so the site's house opt-out check
+# still finds it by address and parcel, and a later tool can merge the two.
+NOTE_KEY = "auto_promoter"
+HOUSE_LIVE = "house_already_live"
+PARCEL_CHUNK = 80
+
+
+def house_note(row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The row's "house already live" note, or None."""
+    pm = row.get("phone_metadata")
+    note = pm.get(NOTE_KEY) if isinstance(pm, dict) else None
+    return note if isinstance(note, dict) and note.get("not_promoted") == HOUSE_LIVE else None
+
+
+def live_twin(house: Optional[str], parcel: Any, by_house: Dict[str, Dict[str, Any]],
+              by_parcel: Dict[str, List[Dict[str, Any]]]) -> Optional[Dict[str, Any]]:
+    """The live lead for this house, with how it was matched, or None.
+    house: _same_property.property_key of the staged row. No key (an empty or
+    partial address) never matches, by address or by parcel."""
+    if not house:
+        return None
+    if house in by_house:
+        return {**by_house[house], "matched_on": "address"}
+    for other in by_parcel.get(parcel or "", ()):
+        if other["home"] == home(house):
+            return {"key": other["key"], "id": other["id"], "matched_on": "parcel"}
+    return None
+
+
 def _line_type_metadata(tw: Dict[str, Any]) -> Dict[str, Any]:
     """The history line for a phone's line type. The time of the lookup is
     left out: the same line type from the same carrier is one observation,
@@ -156,11 +213,15 @@ class AutoPromoterBot(BotBase):
         # already in live, to skip duplicates.
         live_keys: Set[str] = set()
         live_addr_owner: Set[tuple] = set()
+        # The same read also answers "is this house already live": house key
+        # (_same_property) -> the live lead. No second pass over the table.
+        live_house: Dict[str, Dict[str, Any]] = {}
+        live_ids: Dict[str, Optional[str]] = {}   # live id -> its pipeline key
         try:
             last_id = None
             while True:
                 q = client.table("homeowner_requests").select(
-                    "id, pipeline_lead_key, property_address, owner_name_records, full_name"
+                    "id, pipeline_lead_key, property_address, county, owner_name_records, full_name"
                 ).order("id").limit(1000)
                 if last_id:
                     q = q.gt("id", last_id)
@@ -175,6 +236,10 @@ class AutoPromoterBot(BotBase):
                              .strip().lower())
                     if addr and name:
                         live_addr_owner.add((addr, name))
+                    live_ids[row["id"]] = row.get("pipeline_lead_key")
+                    house = property_key(row.get("property_address"), row.get("county"))
+                    if house:
+                        live_house.setdefault(house, {"key": row.get("pipeline_lead_key"), "id": row["id"]})
                 if len(rows) < 1000:
                     break
                 last_id = rows[-1]["id"]
@@ -205,9 +270,11 @@ class AutoPromoterBot(BotBase):
         promoted = 0
         held_inventory_or_complaint = 0
         held_johnson_board = 0
+        held_review = {route: 0 for route in REVIEW_REFUSED}
         skipped_not_defensible = 0
         skipped_missing_field = 0
         skipped_dup = 0
+        skipped_same_house = 0
         skipped_already_promoted = 0
         skipped_business_owner = 0
         twilio_validated_at_promote = 0
@@ -245,6 +312,9 @@ class AutoPromoterBot(BotBase):
             rows = getattr(r, "data", None) or []
             if not rows:
                 break
+            # Rows of this page that pass the gate, in scan order, so the one
+            # parcel lookup below can ask for all of them at once.
+            ready: List[tuple] = []
             for row in rows:
                 if attempted >= max_per_run:
                     break
@@ -253,6 +323,17 @@ class AutoPromoterBot(BotBase):
                     continue
                 if johnson_board_research(row):
                     held_johnson_board += 1
+                    continue
+                refused = review_refusal(row)
+                if refused:
+                    held_review[refused] += 1
+                    continue
+                noted = house_note(row)
+                if noted and (noted.get("live_id") in live_ids
+                              or (noted.get("live_key") and noted.get("live_key") in live_keys)):
+                    # Already found to be a second record of a live house,
+                    # and that lead is still live: nothing to read or write.
+                    skipped_same_house += 1
                     continue
                 # Eligibility checks — gate shape depends on distress type.
                 # Foreclosure family needs defensible mortgage data
@@ -306,6 +387,24 @@ class AutoPromoterBot(BotBase):
                     skipped_missing_field += 1
                     continue
                 attempted += 1
+                ready.append((row, source_label))
+
+            # Promoted staged records on the parcels of this page's rows.
+            # The live table has no parcel key; the staged record of a live
+            # lead does. Asked only for rows about to be promoted.
+            try:
+                live_parcels = self._live_on_parcels(
+                    client, [r.get("parcel_key") for r, _ in ready if r.get("pipeline_lead_key") not in live_keys],
+                    live_keys, live_ids)
+            except Exception as e:
+                # Never promote past an unread duplicate check: the rows stay
+                # pending and the next run reads again.
+                self.logger.error(f"parcel lookup after id {last_id}: {type(e).__name__}")
+                read_error = f"parcel_index_unread: {type(e).__name__}"
+                break
+
+            for row, source_label in ready:
+                pm = row.get("phone_metadata") or {}
 
                 # Duplicate check
                 key = row.get("pipeline_lead_key")
@@ -318,6 +417,21 @@ class AutoPromoterBot(BotBase):
                 if (addr, name) in live_addr_owner:
                     skipped_dup += 1
                     continue
+                # The house, not the spelling: two sources print one owner
+                # two ways ("FIRST LAST", "LAST FIRST") and one street two
+                # ways. Rows are taken in id order, as the exact-pair check
+                # above always took them, so of two staged records of one
+                # house the first is promoted and the second is noted.
+                house = property_key(row.get("property_address"), row.get("county"))
+                twin = live_twin(house, row.get("parcel_key"), live_house, live_parcels)
+                if twin:
+                    skipped_same_house += 1
+                    if not sample:
+                        self._note_house_live(client, row, twin)
+                    continue
+                if isinstance(pm, dict):
+                    # A note about a lead that is no longer live.
+                    pm.pop(NOTE_KEY, None)
 
                 # Build live row. Live table types differ from staging
                 # for monetary fields — coerce float → int.
@@ -438,6 +552,13 @@ class AutoPromoterBot(BotBase):
                     live_keys.add(key)
                 if addr and name:
                     live_addr_owner.add((addr, name))
+                if live_id:
+                    live_ids[live_id] = key
+                if house:
+                    live_house.setdefault(house, {"key": key, "id": live_id})
+                    if row.get("parcel_key"):
+                        live_parcels.setdefault(row["parcel_key"], []).append(
+                            {"home": home(house), "key": key, "id": live_id})
 
                 # Provenance writes — these reference the LIVE row id,
                 # not staging. Skip if insert didn't return a row id
@@ -506,10 +627,13 @@ class AutoPromoterBot(BotBase):
 
         self.logger.info(
             f"attempted={attempted} promoted={promoted} "
+            f"review_removed={held_review['removed']} "
+            f"review_research_hold={held_review['research_hold']} "
             f"not_defensible={skipped_not_defensible} "
             f"missing_field={skipped_missing_field} "
             f"already_in_live={skipped_already_promoted} "
             f"dup_addr={skipped_dup} "
+            f"same_house_live={skipped_same_house} "
             f"business_owner={skipped_business_owner} "
             f"twilio_validated_at_promote={twilio_validated_at_promote} "
             f"errors={errors}"
@@ -518,7 +642,7 @@ class AutoPromoterBot(BotBase):
         self._report_health(
             status="failed" if read_error else "ok", started_at=started, finished_at=finished,
             fetched_count=attempted, parsed_count=promoted,
-            staged_count=promoted, duplicate_count=skipped_dup,
+            staged_count=promoted, duplicate_count=skipped_dup + skipped_same_house,
             error_message=read_error,
         )
         return {
@@ -526,16 +650,61 @@ class AutoPromoterBot(BotBase):
             "attempted": attempted, "promoted": promoted,
             "held_inventory_or_complaint": held_inventory_or_complaint,
             "held_johnson_board": held_johnson_board,
+            "held_review_removed": held_review["removed"],
+            "held_review_research_hold": held_review["research_hold"],
             "not_defensible": skipped_not_defensible,
             "missing_field": skipped_missing_field,
             "already_in_live": skipped_already_promoted,
             "dup_addr_owner": skipped_dup,
+            "same_house_live": skipped_same_house,
             "business_owner": skipped_business_owner,
             "twilio_validated_at_promote": twilio_validated_at_promote,
             "errors": errors,
             "fetched": attempted, "staged": promoted,
-            "duplicates": skipped_dup,
+            "duplicates": skipped_dup + skipped_same_house,
         }
+
+    def _live_on_parcels(self, client, parcels, live_keys: Set[str],
+                         live_ids: Dict[str, Optional[str]]) -> Dict[str, List[Dict[str, Any]]]:
+        """parcel key -> the promoted staged records on it whose lead is live,
+        each as {"home", "key", "id"}. Read by parcel key in chunks; no read
+        at all when no row carries a key (the column may not exist yet)."""
+        wanted = sorted({p for p in parcels if p})
+        id_of = {key: live_id for live_id, key in live_ids.items() if key}
+        out: Dict[str, List[Dict[str, Any]]] = {}
+        for start in range(0, len(wanted), PARCEL_CHUNK):
+            chunk, offset = wanted[start:start + PARCEL_CHUNK], 0
+            while True:
+                page = (client.table("homeowner_requests_staging")
+                        .select("id, pipeline_lead_key, property_address, county, parcel_key")
+                        .in_("parcel_key", chunk).eq("staging_status", "promoted")
+                        .order("id").range(offset, offset + 999).execute().data) or []
+                for r in page:
+                    house = property_key(r.get("property_address"), r.get("county"))
+                    if house and r.get("pipeline_lead_key") in live_keys:
+                        out.setdefault(r["parcel_key"], []).append(
+                            {"home": home(house), "key": r["pipeline_lead_key"], "id": id_of.get(r["pipeline_lead_key"])})
+                if len(page) < 1000:
+                    break
+                offset += 1000
+        return out
+
+    def _note_house_live(self, client, row: Dict[str, Any], twin: Dict[str, Any]) -> None:
+        """Say on the staged row which live lead it duplicates. Written once:
+        a row that already says so about a lead still live is not reached."""
+        note = {"not_promoted": HOUSE_LIVE, "live_key": twin.get("key"), "live_id": twin.get("id"),
+                "matched_on": twin["matched_on"], "noted_at": datetime.now(timezone.utc).isoformat()}
+        try:
+            # The page was read before the rows ahead of this one were
+            # worked: merge into the column as it stands now.
+            pm = phone_metadata_now(client, "homeowner_requests_staging", row["id"])
+            if pm is None:
+                return
+            client.table("homeowner_requests_staging").update(
+                {"phone_metadata": {**pm, NOTE_KEY: note}}).eq("id", row["id"]).execute()
+        except Exception as e:
+            # Not noted: the next run finds the same live lead and tries again.
+            self.logger.warning(f"  same-house note failed id={row['id'][:8]}: {type(e).__name__}")
 
     def _fail(self, started, msg: str) -> Dict[str, Any]:
         finished = datetime.now(timezone.utc)
