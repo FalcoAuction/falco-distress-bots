@@ -546,7 +546,7 @@ def _loan_debt(amount: Any, loan_date: Any, instrument: Any) -> List[Dict[str, A
     label = (f"Shelby County Register of Deeds index, deed of trust instrument {inst}" if inst
              else "Shelby County Register of Deeds index, deed of trust")
     return [debt("mortgage_original", float(amount), _day(loan_date), source(label, url, _day(loan_date)),
-                 "Original loan amount on the recorded deed of trust. Not a payoff.")]
+                 "Original loan amount on the recorded deed of trust. Not a payoff.", loan_date=_day(loan_date))]
 
 
 def lead_time(link: Dict[str, Any]) -> str:

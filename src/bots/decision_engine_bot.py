@@ -264,6 +264,16 @@ def build_user_message(lead: Dict[str, Any]) -> str:
 # ─── Decision engine ──────────────────────────────────────────────────────
 
 
+def _provenance_metadata(decision: Dict[str, Any]) -> Dict[str, Any]:
+    """The history line for a decision: the action is the value, the score
+    is the detail. The reasoning is left out. It is free text that counts
+    days ("12d past") or is reworded by the model on every pass, so the same
+    action at the same score never matched the row already on file and was
+    stored again. The current reasoning stays on the lead itself, in
+    phone_metadata.decision_engine."""
+    return {"score": decision["priority_score"]}
+
+
 def _is_florida(row: Dict[str, Any]) -> bool:
     return isinstance(row.get("raw_payload"), dict) and row["raw_payload"].get("state") == "FL"
 
@@ -1060,8 +1070,7 @@ class DecisionEngineBot(BotBase):
                 record_field(client, lead_id, "decision_engine_action",
                               decision["action"], source,
                               confidence=decision.get("confidence", 0),
-                              metadata={"score": decision["priority_score"],
-                                        "reasoning": decision["reasoning"]})
+                              metadata=_provenance_metadata(decision))
             return
 
         # Legacy slow path (kept for safety): discover the table
@@ -1090,8 +1099,7 @@ class DecisionEngineBot(BotBase):
                     record_field(client, lead_id, "decision_engine_action",
                                   decision["action"], source,
                                   confidence=decision.get("confidence", 0),
-                                  metadata={"score": decision["priority_score"],
-                                            "reasoning": decision["reasoning"]})
+                                  metadata=_provenance_metadata(decision))
                 return
             except Exception as e:
                 self.logger.debug(f"  write attempt on {tbl} failed: {e}")

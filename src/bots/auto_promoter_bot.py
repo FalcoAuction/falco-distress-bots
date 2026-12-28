@@ -105,6 +105,14 @@ def _is_defensible(pm: Dict[str, Any]) -> tuple:
     return False, ""
 
 
+def _line_type_metadata(tw: Dict[str, Any]) -> Dict[str, Any]:
+    """The history line for a phone's line type. The time of the lookup is
+    left out: the same line type from the same carrier is one observation,
+    fetched_at already says when it was last seen, and a timestamp here made
+    every repeat look new to the one-row-per-observation rule."""
+    return {"carrier": tw.get("carrier_name"), "promoted_via": "auto_promoter"}
+
+
 # Columns shared between staging + live. Translated when promoting.
 SHARED_COLUMNS = (
     "pipeline_lead_key", "property_address", "county", "full_name",
@@ -485,11 +493,7 @@ class AutoPromoterBot(BotBase):
                                 str(tw.get("line_type")),
                                 "twilio_lookup_v2",
                                 confidence=0.95 if tw.get("valid") else 0.3,
-                                metadata={
-                                    "carrier": tw.get("carrier_name"),
-                                    "validated_at": tw.get("checked_at"),
-                                    "promoted_via": "auto_promoter",
-                                },
+                                metadata=_line_type_metadata(tw),
                             )
                         except Exception:
                             pass

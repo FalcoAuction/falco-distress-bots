@@ -44,7 +44,7 @@ from datetime import date, datetime, timedelta, timezone
 from difflib import SequenceMatcher
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-from ._pilot_review import _ENTITY, _owner_parts, property_key, rekey, runway_days
+from ._pilot_review import _ENTITY, _owner_parts, loan_date_of, property_key, rekey, runway_days
 
 VERSION = "pretrace-check-2"
 KEY = "pretrace_check"
@@ -288,7 +288,9 @@ def money_fields(card: Dict[str, Any], row: Dict[str, Any], facts: Dict[str, Any
         if d.get("kind") == "delinquent_tax":
             tax.append(entry)
         elif d.get("kind") == "mortgage_original":
-            recorded.append({**entry, "label": "original loan amount on the recorded instrument (not a payoff)"})
+            # The line reads "recorded <date>": only the loan's own date fits,
+            # never the day a notice quoting the amount was published.
+            recorded.append({**entry, "as_of": loan_date_of(d), "label": "original loan amount on the recorded instrument (not a payoff)"})
         elif d.get("kind") in ("judgment", "lien", "other"):
             recorded.append({**entry, "label": f"recorded {d.get('kind')} (face amount, not a payoff)"})
     stack = _d(_d(raw.get("lien_check")).get("stack"))
