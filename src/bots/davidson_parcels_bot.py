@@ -94,13 +94,15 @@ class DavidsonParcelsBot(BotBase):
         return []
 
     def _candidates(self, client) -> List[Dict[str, Any]]:
-        from ._slim_read import bounded_candidates
+        from ._slim_read import bounded_candidates, live_only
         cutoff = (datetime.now(timezone.utc) - timedelta(days=RETRY_DAYS)).isoformat()
+        # Rejected rows are dropped by the reader anyway; not sending them
+        # fills each page with rows in play. max_rows still caps the lookups.
         return bounded_candidates(client, "homeowner_requests_staging",
             "id,county,property_address,property_value,staging_status,metro_parcel_checked:phone_metadata->>metro_parcel_checked",
             lambda r: str(r.get("county") or "").lower().startswith("davidson") and r.get("property_value") is None
                 and bool(r.get("property_address")) and (not r.get("metro_parcel_checked") or r["metro_parcel_checked"] < cutoff),
-            name=self.name, max_rows=200)
+            name=self.name, max_rows=200, refine=live_only)
 
     def run(self) -> Dict[str, Any]:
         started = datetime.now(timezone.utc)

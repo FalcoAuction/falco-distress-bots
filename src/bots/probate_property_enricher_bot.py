@@ -473,14 +473,16 @@ class ProbatePropertyEnricherBot(BotBase):
         return out[:self.max_leads_per_run - reserved] + probate
 
     def _candidates_of(self, client, distress: str) -> List[Dict[str, Any]]:
-        from ._slim_read import bounded_candidates, full_rows, in_play
+        from ._slim_read import bounded_candidates, full_rows, in_play, live_only
         cutoff = (datetime.now(timezone.utc) - timedelta(days=self.retry_after_days)).isoformat()
+        # Rejected rows are dropped by the reader anyway; not sending them
+        # fills each page with rows in play. max_rows still caps the lookups.
         rows = bounded_candidates(client, "homeowner_requests_staging",
             "id,distress_type,full_name,property_address,staging_status,attempt:raw_payload->probate_match_attempt->>at",
             lambda r: r.get("distress_type") == distress and r.get("property_address") is None
                 and (r.get("staging_status") == "pending" if distress == "PROBATE" else bool(r.get("full_name")))
                 and (not r.get("attempt") or r["attempt"] < cutoff),
-            name=self.name + "-" + distress.lower(), max_rows=20)
+            name=self.name + "-" + distress.lower(), max_rows=20, refine=live_only)
         fields = "id,bot_source,distress_type,full_name,owner_name_records,county,property_address,property_value,raw_payload,staging_status"
         return [r for r in full_rows(client, "homeowner_requests_staging", fields, [r["id"] for r in rows]).values()
                 if in_play(r) and r.get("property_address") is None]

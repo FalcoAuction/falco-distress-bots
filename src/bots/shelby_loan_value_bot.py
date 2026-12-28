@@ -157,14 +157,16 @@ class ShelbyLoanValueBot(BotBase):
                 "deferred": skipped, "error": error_message, "staged": valued, "duplicates": skipped}
 
     def _candidates(self, client) -> List[Dict[str, Any]]:
-        from ._slim_read import bounded_candidates
+        from ._slim_read import bounded_candidates, live_only
         today = date.today().isoformat()
+        # Rejected rows are dropped by the reader anyway; not sending them
+        # fills each page with rows in play. max_rows still caps the lookups.
         rows = bounded_candidates(client, "homeowner_requests_staging",
             "id,county,distress_type,property_address,property_value,staging_status,trustee_sale_date,value_estimate:raw_payload->value_estimate",
             lambda r: str(r.get("county") or "").lower().startswith("shelby") and r.get("distress_type") in TYPES
                 and r.get("property_value") is None and bool(r.get("property_address")) and not r.get("value_estimate")
                 and (not r.get("trustee_sale_date") or r["trustee_sale_date"] >= today),
-            name=self.name, max_rows=self.max_fetch_per_run, priority_dates=True)
+            name=self.name, max_rows=self.max_fetch_per_run, priority_dates=True, refine=live_only)
         return sorted(rows, key=lambda r: r.get("trustee_sale_date") or "9999")
 
     @staticmethod

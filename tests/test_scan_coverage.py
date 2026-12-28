@@ -6,6 +6,9 @@ after the row the last run finished (src/bots/_slim_read.py, WorkWindow) and
 start over at the end of the table. Each test below runs the bot's real
 run() against an in-memory table larger than one run's budget.
 
+The second half covers the county readers that already used the rotating
+window: rejected rows are no longer sent, and the cap on lookups is the same.
+
     python -m unittest tests.test_scan_coverage -v
 """
 
@@ -27,12 +30,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from _fake_supabase import FakeClient, Query  # noqa: E402
-from src.bots import (mortgage_estimator_bot, owner_classifier_bot, phone_resolver_bot,  # noqa: E402
-                      skip_trace_enricher_bot, stale_regrade_bot)
+from src.bots import (davidson_assessor_bot, davidson_parcels_bot, mortgage_estimator_bot,  # noqa: E402
+                      owner_classifier_bot, phone_resolver_bot, probate_property_enricher_bot,
+                      shelby_loan_value_bot, skip_trace_enricher_bot, stale_regrade_bot,
+                      williamson_assessor_bot)
 from src.bots._slim_read import WorkWindow, bounded_candidates, window_pages  # noqa: E402
 
 STAGING = "homeowner_requests_staging"
 LIVE = "homeowner_requests"
+LIVE_ONLY = ("or", "staging_status.is.null,staging_status.neq.rejected")
 REJECTED = (3, 6, 10)          # of ids 1 to 11
 BUDGET = 4                     # rows a run, in place of 5,000
 
@@ -375,6 +381,119 @@ class ScannerResumeTests(InTempDir):
         run("phone_resolver", client, budget=250, max_writes_per_run=3)
         self.assertEqual(sum(writes_per_row(client).values()), 3)
         self.assertLessEqual(len(client.heavy_ids("raw_payload")), 100)
+
+
+# ── County readers: rejected rows are not sent, the lookup cap is the same ──
+
+def davidson_row(n, status):
+    return staged(n, status, county="davidson")
+
+
+def county_callers():
+    """(label, read the candidates, the cap on lookups, rows that are eligible)."""
+    def da(client):
+        return [r for r in davidson_assessor_bot.DavidsonAssessorBot()._candidate_leads(client)
+                if r["__table__"] == STAGING]
+
+    def wa(client):
+        return [r for r in williamson_assessor_bot.WilliamsonAssessorBot()._candidates(client)
+                if r["__table__"] == STAGING]
+
+    def probate(client):
+        return probate_property_enricher_bot.ProbatePropertyEnricherBot()._candidates_of(client, "PRE_FORECLOSURE")
+
+    return [
+        ("davidson_assessor", da, 75, lambda n, s: staged(n, s, county="davidson")),
+        ("williamson_assessor", wa, 100, lambda n, s: staged(n, s, county="williamson")),
+        ("davidson_parcels", lambda c: davidson_parcels_bot.DavidsonParcelsBot()._candidates(c), 200,
+         lambda n, s: staged(n, s, county="davidson")),
+        ("shelby_loan_value", lambda c: shelby_loan_value_bot.ShelbyLoanValueBot()._candidates(c), 15,
+         lambda n, s: staged(n, s, county="shelby")),
+        ("probate_property_enricher", probate, 20,
+         lambda n, s: staged(n, s, property_address=None, full_name="JOHN SMITH")),
+    ]
+
+
+class CountyReaderTests(InTempDir):
+    def mixed(self, make, n):
+        return [make(i, "rejected" if i % 4 == 0 else ("pending", "verified", "promoted")[i % 3]) for i in range(1, n + 1)]
+
+    def test_window_pages_ask_for_rows_in_play_only(self):
+        for label, read, _, make in county_callers():
+            with self.subTest(label):
+                client = FakeClient(self.mixed(make, 40), [{"id": rid(900), "county": "davidson", "property_value": 1}])
+                read(client)
+                pages = [r for r in window_reads(client) if "lte" not in [f[0] for f in r["filters"]]]
+                self.assertTrue(pages)
+                for page in pages:
+                    self.assertIn(LIVE_ONLY, page["filters"])
+                    self.assertFalse([i for i in page["ids"] if client.row(i)["staging_status"] == "rejected"])
+                # The live table has no staging_status: it is asked as before.
+                for page in window_reads(client, LIVE):
+                    self.assertNotIn(LIVE_ONLY, page["filters"])
+
+    def test_lookup_cap_is_unchanged(self):
+        self.assertEqual(shelby_loan_value_bot.ShelbyLoanValueBot.max_fetch_per_run, 15)
+        for label, read, cap, make in county_callers():
+            with self.subTest(label):
+                client = FakeClient(self.mixed(make, 1200), max_rows=1000)
+                got = read(client)
+                self.assertEqual(len(got), cap)
+                self.assertFalse([r for r in got if client.row(r["id"])["staging_status"] == "rejected"])
+                # And never more rows read than the window allowed before: 8 pages of 250.
+                self.assertLessEqual(sum(r["rows"] for r in window_reads(client)), 2000)
+
+    def test_same_candidates_as_before_on_a_mixed_table_inside_one_window(self):
+        for label, read, cap, make in county_callers():
+            with self.subTest(label):
+                rows = self.mixed(make, min(cap, 60) - 2)
+                with mock.patch("src.bots._slim_read.live_only", lambda q: q):
+                    before = sorted(r["id"] for r in read(FakeClient(rows)))
+                for path in Path("data/candidate_cursors").glob("*.json"):
+                    path.unlink()
+                after = sorted(r["id"] for r in read(FakeClient(rows)))
+                self.assertEqual(after, before)
+                self.assertEqual(after, sorted(r["id"] for r in rows if r["staging_status"] != "rejected"))
+
+    def test_davidson_parcels_writes_are_identical_on_a_mixed_table(self):
+        rows = self.mixed(davidson_row, 30)
+
+        def answer(url, **kw):
+            wanted = kw["data"]["where"]
+            features = [{"attributes": {"PropAddr": f"{n} MAIN ST", "Owner": "SMITH, JOHN", "TotlAppr": 100000 + n,
+                                        "STANPAR": f"P{n}", "OwnDate": 1531717200000}}
+                        for n in range(1, 31) if f"'{n} MAIN ST'" in wanted]
+            return mock.Mock(status_code=200, json=lambda: {"features": features})
+
+        def run_once(patch_live_only):
+            client = FakeClient(rows)
+            bot = davidson_parcels_bot.DavidsonParcelsBot()
+            fetch = mock.Mock(side_effect=answer)
+            stack = [mock.patch.object(davidson_parcels_bot, "_supabase", lambda: client),
+                     mock.patch.object(bot, "fetch", fetch),
+                     mock.patch.object(bot, "_report_health")]
+            if patch_live_only:
+                stack.append(mock.patch("src.bots._slim_read.live_only", lambda q: q))
+            for p in stack:
+                p.start()
+            try:
+                bot.run()
+            finally:
+                for p in reversed(stack):
+                    p.stop()
+            for path in Path("data/candidate_cursors").glob("*.json"):
+                path.unlink()
+            sent = [copy.deepcopy(item) for _, args in client.rpcs for item in args["p_rows"]]
+            for item in sent:
+                item["meta_patch"].pop("metro_parcel_checked")
+                item.pop("property_value_as_of", None)
+            return sorted(sent, key=lambda i: i["id"]), fetch.call_count
+
+        before, lookups_before = run_once(True)
+        after, lookups_after = run_once(False)
+        self.assertEqual(after, before)
+        self.assertEqual(lookups_after, lookups_before)
+        self.assertEqual([i["id"] for i in after], [r["id"] for r in rows if r["staging_status"] != "rejected"])
 
 
 if __name__ == "__main__":
