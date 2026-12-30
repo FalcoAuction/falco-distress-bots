@@ -56,7 +56,7 @@ from typing import Any, Dict, List, Optional
 from ._base import BotBase, LeadPayload
 from ._davidson_portal import (BASE, LAND, LOAN_DOC, deed_of_trust_ref, detail_url, is_search_page, parse_detail,
                                parse_results, search_form)
-from ._shelby_register import split_parties, years_since
+from ._shelby_register import _LENDERISH, split_parties, years_since
 from .shelby_substitute_trustee_bot import ShelbySubstituteTrusteeBot
 from .ustitlesearch_rod_bot import DEFAULT_RATE, TN_AVG_30Y_RATES, _amortize
 
@@ -67,6 +67,15 @@ _HANDOFF = (("UserID", "AccountID"), ("User", "UserName"), ("SuperAdmin", "Super
             ("Escrow", "Escrow"), ("DeactiveDate", "DeactiveDate"), ("FullName", "FullName"),
             ("Password", "Password"), ("AccountStatus", "AccountStatus"),
             ("ShowColumnMessage", "ShowColumnMessage"))
+
+
+def _js(value: Any) -> str:
+    """A value as the portal's own script would write it into an address."""
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return str(value)
 
 
 class PortalUnavailable(RuntimeError):
@@ -86,6 +95,12 @@ def build_lead(bot: BotBase, row: Dict[str, Any], dot: Optional[Dict[str, Any]],
     if not row["grantors"]:
         return None
     parties = split_parties(row["grantors"], (dot or {}).get("grantors") or None)
+    if parties["basis"] == "deed_of_trust":
+        # A person on the appointment who is not on the deed of trust is the
+        # borrower under another name (married, maiden), not a lender.
+        people = [n for n in parties["lenders"] if not _LENDERISH.search(n)]
+        parties = {**parties, "borrowers": parties["borrowers"] + people,
+                   "lenders": [n for n in parties["lenders"] if n not in people]}
     borrower_found = bool(parties["borrowers"])
     if not borrower_found:
         # Stage it anyway: an unstaged filing is re-read on every run.
@@ -188,20 +203,33 @@ class DavidsonSubstituteTrusteeBot(BotBase):
             # Someone is using the account. Ending their session is their call.
             raise PortalUnavailable("the portal user is signed in somewhere else; nothing was read")
         self._signed_in = True
-        self._request("session handoff", "GET", BASE + "/index.php",
-                      params={name: account.get(key, "") for name, key in _HANDOFF})
-        self._request("land records", "GET", LAND + "/index.php")
+        self._hand_off(account)
         self._request("land records", "GET", LAND + "/content.php",
                       params={"state": "tn", "county": "davidson", "random": random.randint(100000, 999999)})
+
+    def _hand_off(self, account: Dict[str, Any]) -> None:
+        """Carry the account to index.php the way the portal's sign-in script
+        does. It builds the address by joining strings, so an empty field
+        arrives as the word "null"; leave one out and the portal returns the
+        sign-in page, searches still work, and sign-out answers HTTP 500,
+        which leaves the user locked as active (seen live 2026-12-30)."""
+        res = self._request("session handoff", "GET", BASE + "/index.php",
+                            params={name: _js(account.get(key)) for name, key in _HANDOFF})
+        if "Log-Out" not in res.text:
+            raise PortalUnavailable("session handoff: the portal did not open the signed-in page")
+        self._request("land records", "GET", LAND + "/index.php")
 
     def _sign_out(self) -> None:
         if not getattr(self, "_signed_in", False):
             return
         self._signed_in = False
         try:
-            self._request("sign-out", "GET", USER_API, params={"action": "clearUser"})
+            res = self._request("sign-out", "GET", USER_API, params={"action": "clearUser"})
+            if "continue" not in res.text:
+                raise PortalUnavailable("sign-out: not confirmed")
         except PortalUnavailable as exc:
-            self.logger.warning(f"sign-out failed ({exc}); the portal may show the user as active for a while")
+            self.logger.error(f"{exc}. The portal may show the user as signed in somewhere else: "
+                              "sign in on the site, choose End Session, then Log-Out.")
 
     def scrape(self) -> List[LeadPayload]:
         self._signed_in = False

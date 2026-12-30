@@ -176,6 +176,12 @@ class LeadTest(unittest.TestCase):
         self.assertNotIn("view_image", lead.source_url)
         self.assertEqual(lead.pipeline_lead_key, self.bot.make_lead_key(self.bot.name, "davidson|202612140110001"))
 
+    def test_borrower_under_a_second_name_is_not_a_lender(self):
+        row = {**self.rows[0], "grantors": ["DOE JANE Q", "SMITH JANE QUINN", "ACME SERVICING CORP"]}
+        lead = build_lead(self.bot, row, parse_detail(detail()), today=date(2026, 12, 30))
+        self.assertEqual(lead.raw_payload["borrowers"], ["DOE JANE Q", "SMITH JANE QUINN"])
+        self.assertEqual(lead.raw_payload["lenders"], ["ACME SERVICING CORP"])
+
     def test_lead_without_deed_of_trust_uses_lender_words(self):
         lead = build_lead(self.bot, self.rows[2], None)
         self.assertEqual(lead.full_name, "POE MARY ANN")
@@ -191,7 +197,8 @@ def response(text="", payload=None, status=200):
     return res
 
 
-ACCOUNT = [{"AccountID": "77", "UserName": "tester", "Password": "hashed-value", "FullName": "Test User"}]
+ACCOUNT = [{"AccountID": "77", "UserName": "tester", "Password": "hashed-value", "FullName": "Test User",
+            "ParentAccountID": None}]
 ENV = {"FALCO_DAVIDSON_PORTAL_ENABLED": "1", "FALCO_DAVIDSON_PORTAL_USERNAME": "tester",
        "FALCO_DAVIDSON_PORTAL_PASSWORD": "not-a-real-password"}
 
@@ -215,11 +222,11 @@ class BotTest(unittest.TestCase):
             self.assertEqual(DavidsonSubstituteTrusteeBot().run()["status"], "off")
 
     def test_full_run_reads_one_page_per_filing_and_signs_out(self):
-        replies = [response(payload=ACCOUNT), response('"OK"'), response("home"), response("land"), response("frame"),
+        replies = [response(payload=ACCOUNT), response('"OK"'), response("<a>Log-Out</a>"), response("land"), response("frame"),
                    response(RESULTS),
                    response(detail(inst="202406180040002", grantors=("ROE RICHARD",))),   # 12/16 filing
                    response(detail()),                                                    # 12/14 filing
-                   response("{}")]
+                   response('"continue"')]
         bot = self.bot(replies)
         with patch.dict(os.environ, ENV):
             leads = bot.scrape()
@@ -232,10 +239,19 @@ class BotTest(unittest.TestCase):
         self.assertEqual(calls[-1].kwargs["params"], {"action": "clearUser"})
         self.assertTrue(all("view_image" not in str(c) for c in calls))
         self.assertEqual(calls[1].kwargs["data"]["EndSession"], "false")
+        # Empty account fields go as the word "null", as the portal's script sends them.
+        self.assertEqual(calls[2].kwargs["params"]["ParentID"], "null")
+        self.assertEqual(calls[2].kwargs["params"]["Escrow"], "null")
+
+    def test_handoff_that_lands_on_the_sign_in_page_stops_the_run(self):
+        bot = self.bot([response(payload=ACCOUNT), response('"OK"'), response("<input id='password'>"), response("")])
+        with patch.dict(os.environ, ENV), self.assertRaises(PortalUnavailable):
+            bot.scrape()
+        self.assertEqual(bot.session.request.call_count, 4)   # no search was sent
 
     def test_known_filings_cost_no_detail_request(self):
-        replies = [response(payload=ACCOUNT), response('"OK"'), response("home"), response("land"), response("frame"),
-                   response(RESULTS), response("{}")]
+        replies = [response(payload=ACCOUNT), response('"OK"'), response("<a>Log-Out</a>"), response("land"), response("frame"),
+                   response(RESULTS), response('"continue"')]
         bot = self.bot(replies)
         bot._known = Mock(side_effect=lambda keys: set(keys))
         with patch.dict(os.environ, ENV):
@@ -254,18 +270,18 @@ class BotTest(unittest.TestCase):
         with patch.dict(os.environ, ENV), self.assertRaises(PortalUnavailable) as caught:
             bot.scrape()
         self.assertNotIn("http", str(caught.exception))
-        replies = [response(payload=ACCOUNT), response('"OK"'), response("home"), response("land"), response("frame"),
-                   response("<html>Please log in</html>"), response("{}")]
+        replies = [response(payload=ACCOUNT), response('"OK"'), response("<a>Log-Out</a>"), response("land"), response("frame"),
+                   response("<html>Please log in</html>"), response('"continue"')]
         bot = self.bot(replies)
         with patch.dict(os.environ, ENV), self.assertRaises(PortalUnavailable):
             bot.scrape()
         self.assertEqual(bot.session.request.call_args_list[-1].kwargs["params"], {"action": "clearUser"})
 
     def test_wrong_page_for_the_loan_is_not_used(self):
-        replies = [response(payload=ACCOUNT), response('"OK"'), response("home"), response("land"), response("frame"),
+        replies = [response(payload=ACCOUNT), response('"OK"'), response("<a>Log-Out</a>"), response("land"), response("frame"),
                    response(HEAD + result_row("202612140110001", "2026/12/14", ["DOE JANE Q", "ACME BANK "], ["T LLC "],
                                               ["202411150080001-DOT"]) + FOOT),
-                   response(detail(inst="999999999999999")), response("{}")]
+                   response(detail(inst="999999999999999")), response('"continue"')]
         bot = self.bot(replies)
         with patch.dict(os.environ, ENV):
             lead = bot.scrape()[0]
