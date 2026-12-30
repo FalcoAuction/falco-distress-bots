@@ -19,6 +19,8 @@ os.environ["SUPABASE_SERVICE_ROLE_KEY"] = ""
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from src.bots import davidson_substitute_trustee_bot as mod  # noqa: E402
+from src.bots._davidson_parcel_match import (address_of, choose_by_deed, choose_by_legal, choose_by_owner,  # noqa: E402
+                                             deed_where, legal_where, normalize_legal, owner_is_borrower, owner_where)
 from src.bots._davidson_portal import (deed_of_trust_ref, detail_url, is_search_page, parse_detail,  # noqa: E402
                                        parse_results, search_form)
 from src.bots.davidson_substitute_trustee_bot import (DavidsonSubstituteTrusteeBot, PortalUnavailable,  # noqa: E402
@@ -191,6 +193,91 @@ class LeadTest(unittest.TestCase):
         self.assertIsNone(lead.raw_payload["dot_checked_at"])
 
 
+def parcel(owner, legal, addr="2009 SAMPLE LN", apn="141050A52400CO", city="NASHVILLE", zip_code="37221"):
+    return {"attributes": {"Owner": owner, "LegalDesc": legal, "PropAddr": addr, "PropCity": city, "PropZip": zip_code,
+                           "APN": apn, "LUDesc": "SINGLE FAMILY", "TotlAppr": 546400.0, "OwnDate": 1727758800000}}
+
+
+class ParcelMatchTest(unittest.TestCase):
+    def test_both_sources_normalize_to_one_spelling(self):
+        self.assertEqual(normalize_legal("LOT 1 VILLAGES OF RIVERWOOD PH 1, SEC 1 REV 1"),
+                         normalize_legal("LOT 1 VILLAGES OF RIVERWOOD PHASE 1 SECTION 1 REVISION 1"))
+        self.assertEqual(normalize_legal("UNIT A-301 RIVER PLANTATION COND. SEC. 3"),
+                         normalize_legal("Unit A-301 River Plantation Condominiums Section 3"))
+
+    def test_queries(self):
+        self.assertEqual(legal_where("524", None, "AVONDALE PHASE 3 SECTION 1"), "LegalDesc LIKE 'LOT 524 AVONDALE%'")
+        self.assertEqual(legal_where(None, "A-301", "RIVER PLANTATION"), "LegalDesc LIKE 'UNIT A-301 RIVER%'")
+        self.assertIsNone(legal_where(None, None, "AVONDALE"))
+        self.assertIsNone(legal_where("5", None, None))
+        self.assertIsNone(legal_where("5' OR 1=1 --", None, "AVONDALE"))
+        self.assertEqual(owner_where("O'BRIEN MARY%"), "Owner LIKE 'O''BRIEN, MARY%'")
+        self.assertIsNone(owner_where("ACME"))
+
+    def test_deed_instrument_is_the_strongest_key(self):
+        xrefs = [{"instrument": "202602040000003", "code": "DOTASSN"}, {"instrument": "202410040077133", "code": "DEEDWARR"}]
+        self.assertEqual(deed_where(xrefs), "OwnInstr LIKE '%-20241004 0077133'")
+        self.assertIsNone(deed_where(xrefs[:1]))
+        self.assertIsNone(deed_where([{"instrument": "LM6983", "code": "DEEDWARR"}]))
+        one = [parcel("THIGPEN, JAMES AUSTIN", "E SIDE OF A ROAD WITH NO LOT")]
+        self.assertEqual(choose_by_deed(one, ["THIGPEN JAMES AUSTIN"])["basis"], "deed_instrument")
+        self.assertIsNone(choose_by_deed(one + [parcel("THIGPEN, JAMES AUSTIN", "LOT 2", "9 B ST", "A2")], ["THIGPEN JAMES AUSTIN"]))
+
+    def test_condos_hyphens_and_companies(self):
+        self.assertEqual(legal_where(None, "B", "508 36TH AVE NORTH"), "LegalDesc LIKE 'UNIT B 508%'")
+        self.assertEqual(owner_where("LASSEN-GREENE CAROLINE"), "Owner LIKE 'LASSEN%GREENE%, CAROLINE%'")
+        self.assertEqual(owner_where("RK JUNIOR CONTRACTING SERVICES LLC"), "Owner LIKE 'RK JUNIOR%'")
+        self.assertTrue(owner_is_borrower("LASSEN - GREENE, CAROLINE", ["LASSEN-GREENE CAROLINE"]))
+        self.assertTrue(owner_is_borrower("HVH HYDES, LLC", ["HVH HYDES LLC"]))
+        self.assertTrue(owner_is_borrower("RK JUNIOR CONTRACTING SERVICING LLC", ["RK JUNIOR CONTRACTING SERVICES LLC"]))
+        self.assertFalse(owner_is_borrower("RK SENIOR HOLDINGS LLC", ["RK JUNIOR CONTRACTING SERVICES LLC"]))
+        m = choose_by_owner([parcel("LASSEN - GREENE, CAROLINE", "UNIT 148 LION'S HEAD COND.", "4487 SAMPLE PL 148")],
+                            "LIONS HEAD CONDOMINIUM APARTMENTS", ["LASSEN-GREENE CAROLINE"])
+        self.assertEqual(m["basis"], "owner_and_subdivision")
+
+    def test_owner_names_compare_loosely_but_not_blindly(self):
+        self.assertTrue(owner_is_borrower("JONES, TATKIA", ["JONES TATIKA"]))          # assessor typo, seen live
+        self.assertTrue(owner_is_borrower("THIGPEN, JAMES AUSTIN", ["THIGPEN JAMES A"]))
+        self.assertTrue(owner_is_borrower("DOE, JOHN & JANE", ["DOE JANE Q", "DOE JOHN"]))
+        self.assertFalse(owner_is_borrower("JONES, MARCUS", ["JONES TATIKA"]))
+        self.assertFalse(owner_is_borrower("RIVERWOOD HOMEOWNERS ASSOCIATION INC", ["JONES TATIKA"]))
+
+    def test_exact_legal_description_wins_even_with_a_misspelled_owner(self):
+        found = [parcel("WINE, ALLISON", "LOT 1 VILLAGES OF RIVERWOOD PH 2", "302 OTHER ALY", "A2"),
+                 parcel("JONES, TATKIA", "LOT 1 VILLAGES OF RIVERWOOD PH 1, SEC 1 REV 1", "1010 SAMPLE BLVD", "A1", "HERMITAGE", "37076")]
+        m = choose_by_legal(found, "1", None, "VILLAGES OF RIVERWOOD PHASE 1 SECTION 1 REVISION 1", ["JONES TATIKA"])
+        self.assertEqual((m["basis"], m["address"], m["apn"]), ("legal_description", "1010 SAMPLE BLVD, HERMITAGE, TN 37076", "A1"))
+        self.assertTrue(m["owner_is_borrower"])
+
+    def test_exact_legal_with_a_new_owner_is_kept_and_flagged(self):
+        m = choose_by_legal([parcel("BUYER, NEW", "LOT 524 AVONDALE PH 3 SEC 1")], "524", None, "AVONDALE PHASE 3 SECTION 1",
+                            ["THIGPEN JAMES AUSTIN"])
+        self.assertEqual(m["basis"], "legal_description")
+        self.assertFalse(m["owner_is_borrower"])
+
+    def test_lot_and_owner_when_the_wording_differs(self):
+        found = [parcel("ROE, RICHARD", "LOT 7 AVONDALE PARK 2ND ADDN", "11 A ST", "A1"),
+                 parcel("OTHER, PERSON", "LOT 7 AVONDALE PH 1", "12 B ST", "A2")]
+        m = choose_by_legal(found, "7", None, "AVONDALE PK SECOND ADDITION", ["ROE RICHARD"])
+        self.assertEqual((m["basis"], m["apn"]), ("lot_and_owner", "A1"))
+
+    def test_no_guess_when_it_is_not_certain(self):
+        two = [parcel("A, B", "LOT 7 AVONDALE PH 1", "11 A ST", "A1"), parcel("C, D", "LOT 7 AVONDALE PH 2", "12 B ST", "A2")]
+        self.assertIsNone(choose_by_legal(two, "7", None, "AVONDALE ESTATES", ["ROE RICHARD"]))
+        self.assertIsNone(choose_by_legal([], "7", None, "AVONDALE", ["ROE RICHARD"]))
+        # A parcel with no house number is not an address.
+        self.assertIsNone(choose_by_legal([parcel("ROE, RICHARD", "LOT 7 AVONDALE", "0 TINNIN RD")], "7", None, "AVONDALE", ["ROE RICHARD"]))
+        self.assertIsNone(address_of({"PropAddr": "0 TINNIN RD"}))
+
+    def test_owner_search_needs_the_subdivision_too(self):
+        found = [parcel("ROE, RICHARD", "LOT 9 AVONDALE PH 3 SEC 1", "11 A ST", "A1"),
+                 parcel("ROE, RICHARD", "LOT 2 SOMEWHERE ELSE", "12 B ST", "A2")]
+        m = choose_by_owner(found, "AVONDALE PHASE 3", ["ROE RICHARD"])
+        self.assertEqual((m["basis"], m["apn"]), ("owner_and_subdivision", "A1"))
+        self.assertIsNone(choose_by_owner(found, None, ["ROE RICHARD"]))            # name alone is a guess
+        self.assertIsNone(choose_by_owner(found[1:], "AVONDALE PHASE 3", ["ROE RICHARD"]))
+
+
 def response(text="", payload=None, status=200):
     res = Mock(status_code=status, text=text)
     res.json = Mock(return_value=payload) if payload is not None else Mock(side_effect=ValueError)
@@ -211,6 +298,7 @@ class BotTest(unittest.TestCase):
         bot.session.request = Mock(side_effect=replies)
         bot._known = Mock(return_value=set())
         bot._today = lambda: date(2026, 12, 30)
+        bot._parcels = Mock(return_value=[])   # parcel layer: nothing found
         return bot
 
     def test_off_without_the_switch(self):
@@ -248,6 +336,58 @@ class BotTest(unittest.TestCase):
         with patch.dict(os.environ, ENV), self.assertRaises(PortalUnavailable):
             bot.scrape()
         self.assertEqual(bot.session.request.call_count, 4)   # no search was sent
+
+    def test_address_comes_from_the_parcel_layer(self):
+        replies = [response(payload=ACCOUNT), response('"OK"'), response("<a>Log-Out</a>"), response("land"), response("frame"),
+                   response(HEAD + result_row("202612140110001", "2026/12/14", ["DOE JANE Q", "ACME BANK "], ["T LLC "],
+                                              ["202411150080001-DOT"]) + FOOT),
+                   response(detail()), response('"continue"')]
+        bot = self.bot(replies)
+        bot._parcels = Mock(return_value=[parcel("DOE, JANE Q", "LOT 299 SAMPLE PARK SEC 4")])
+        with patch.dict(os.environ, ENV):
+            lead = bot.scrape()[0]
+        bot._parcels.assert_called_once_with("LegalDesc LIKE 'LOT 299 SAMPLE%'")   # no deed on this loan
+        self.assertEqual(lead.property_address, "2009 SAMPLE LN, NASHVILLE, TN 37221")
+        self.assertEqual(lead.raw_payload["parcel_match"]["basis"], "legal_description")
+        self.assertEqual(lead.raw_payload["parcel_id"], "141050A52400CO")
+        self.assertIn("legal description", lead.admin_notes)
+
+    def test_no_parcel_falls_back_to_owner_search_then_stages_without_an_address(self):
+        replies = [response(payload=ACCOUNT), response('"OK"'), response("<a>Log-Out</a>"), response("land"), response("frame"),
+                   response(HEAD + result_row("202612140110001", "2026/12/14", ["DOE JANE Q", "ACME BANK "], ["T LLC "],
+                                              ["202411150080001-DOT"]) + FOOT),
+                   response(detail()), response('"continue"')]
+        bot = self.bot(replies)
+        with patch.dict(os.environ, ENV):
+            lead = bot.scrape()[0]
+        self.assertEqual([c.args[0] for c in bot._parcels.call_args_list],
+                         ["LegalDesc LIKE 'LOT 299 SAMPLE%'", "Owner LIKE 'DOE, JANE%'"])
+        self.assertIsNone(lead.property_address)
+        self.assertIn("No certain parcel match", lead.admin_notes)
+
+    def test_parcel_layer_down_leaves_the_filing_for_the_next_run(self):
+        replies = [response(payload=ACCOUNT), response('"OK"'), response("<a>Log-Out</a>"), response("land"), response("frame"),
+                   response(RESULTS), response(detail(inst="202406180040002", grantors=("ROE RICHARD",))), response('"continue"')]
+        bot = self.bot(replies)
+        bot._parcels = Mock(side_effect=PortalUnavailable("parcel layer: no answer"))
+        with patch.dict(os.environ, ENV):
+            leads = bot.scrape()
+        # Only the filing with no deed of trust (nothing to look up) is staged.
+        self.assertEqual([l.raw_payload["instrument"] for l in leads], ["202612290110003"])
+        self.assertEqual(bot.session.request.call_args_list[-1].kwargs["params"], {"action": "clearUser"})
+
+    def test_parcel_request_reads_the_layer(self):
+        bot = self.bot([])
+        del bot._parcels
+        bot.fetch = Mock(return_value=response(payload={"features": [parcel("A, B", "LOT 1 X")]}))
+        self.assertEqual(len(bot._parcels("LegalDesc LIKE 'LOT 1 X%'")), 1)
+        self.assertIn("maps.nashville.gov", bot.fetch.call_args.args[0])
+        bot.fetch = Mock(return_value=response(payload={"error": {"code": 400}}))
+        with self.assertRaises(PortalUnavailable):
+            bot._parcels("x")
+        bot.fetch = Mock(return_value=None)
+        with self.assertRaises(PortalUnavailable):
+            bot._parcels("x")
 
     def test_known_filings_cost_no_detail_request(self):
         replies = [response(payload=ACCOUNT), response('"OK"'), response("<a>Log-Out</a>"), response("land"), response("frame"),

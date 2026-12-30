@@ -18,9 +18,12 @@ That is one detail request per filing. The loan is amortized forward at the
 year's average 30-year rate for a rough payoff; a loan in default is usually
 owed more, so it is stored as an estimate.
 
-The portal shows no street address and Parcel is usually blank, so every
-lead is staged without an address. Lot, subdivision and the borrower names
-are kept for a later parcel match.
+The portal shows no street address and Parcel is usually blank. The address
+comes from Metro Nashville's free public parcel layer, matched on the deed
+of trust's lot and subdivision and the borrowers (see
+_davidson_parcel_match.py for the three accepted matches). A filing with no
+certain match is staged without an address. If the parcel layer does not
+answer, the filing is left for the next run instead.
 
 Access rules: the portal is a paid subscription ($50 a month, one user) run
 by Business Information Systems. Its sister site's posted terms bar access
@@ -54,6 +57,8 @@ from datetime import date, timedelta
 from typing import Any, Dict, List, Optional
 
 from ._base import BotBase, LeadPayload
+from ._davidson_parcel_match import (FIELDS, LAYER, choose_by_deed, choose_by_legal, choose_by_owner, deed_where,
+                                     legal_where, owner_where)
 from ._davidson_portal import (BASE, LAND, LOAN_DOC, deed_of_trust_ref, detail_url, is_search_page, parse_detail,
                                parse_results, search_form)
 from ._shelby_register import _LENDERISH, split_parties, years_since
@@ -90,10 +95,8 @@ def configured() -> bool:
             and bool(env("FALCO_DAVIDSON_PORTAL_PASSWORD", "")))
 
 
-def build_lead(bot: BotBase, row: Dict[str, Any], dot: Optional[Dict[str, Any]],
-               today: Optional[date] = None) -> Optional[LeadPayload]:
-    if not row["grantors"]:
-        return None
+def split(row: Dict[str, Any], dot: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Borrowers and lenders on an appointment."""
     parties = split_parties(row["grantors"], (dot or {}).get("grantors") or None)
     if parties["basis"] == "deed_of_trust":
         # A person on the appointment who is not on the deed of trust is the
@@ -101,6 +104,14 @@ def build_lead(bot: BotBase, row: Dict[str, Any], dot: Optional[Dict[str, Any]],
         people = [n for n in parties["lenders"] if not _LENDERISH.search(n)]
         parties = {**parties, "borrowers": parties["borrowers"] + people,
                    "lenders": [n for n in parties["lenders"] if n not in people]}
+    return parties
+
+
+def build_lead(bot: BotBase, row: Dict[str, Any], dot: Optional[Dict[str, Any]], today: Optional[date] = None,
+               parcel: Optional[Dict[str, Any]] = None) -> Optional[LeadPayload]:
+    if not row["grantors"]:
+        return None
+    parties = split(row, dot)
     borrower_found = bool(parties["borrowers"])
     if not borrower_found:
         # Stage it anyway: an unstaged filing is re-read on every run.
@@ -126,13 +137,18 @@ def build_lead(bot: BotBase, row: Dict[str, Any], dot: Optional[Dict[str, Any]],
                       if dot and dot.get(key))
     if dot and dot.get("subdivision"):
         legal = f"{legal}, {dot['subdivision']}".strip(", ")
-    note += f". No street address on the register; legal: {legal}." if legal else ". No street address on the register."
+    if parcel:
+        note += f". Address from the Metro parcel layer ({parcel['basis'].replace('_', ' ')}); legal: {parcel['legal']}."
+        if not parcel["owner_is_borrower"]:
+            note += f" Assessor owner is {parcel['owner']}, not the borrower: check for a sale."
+    else:
+        note += f". No certain parcel match; legal: {legal}." if legal else ". No street address on the register."
     return LeadPayload(
         bot_source=bot.name,
         pipeline_lead_key=bot.make_lead_key(bot.name, f"davidson|{row['instrument']}"),
         distress_type="SUBSTITUTION_OF_TRUSTEE",
         county="Davidson",
-        property_address=None,
+        property_address=parcel["address"] if parcel else None,
         full_name=parties["borrowers"][0] if borrower_found else None,
         owner_name_records="; ".join(parties["borrowers"]) or None,
         mortgage_balance=balance,
@@ -146,7 +162,8 @@ def build_lead(bot: BotBase, row: Dict[str, Any], dot: Optional[Dict[str, Any]],
             "deed_of_trust_grantees": (dot or {}).get("grantees") or None,
             "description": row.get("description"),
             "lot": (dot or {}).get("lot"), "unit": (dot or {}).get("unit"), "block": (dot or {}).get("block"),
-            "subdivision": (dot or {}).get("subdivision"), "parcel_id": (dot or {}).get("parcel_id"),
+            "subdivision": (dot or {}).get("subdivision"), "parcel_id": (dot or {}).get("parcel_id") or (parcel or {}).get("apn"),
+            "parcel_match": parcel,
             "loan": loan or None,
             "dot_checked_at": (today or date.today()).isoformat() if dot else None,
         },
@@ -270,11 +287,49 @@ class DavidsonSubstituteTrusteeBot(BotBase):
                 dot = parse_detail(page.text)
                 if dot.get("instrument") != ref["instrument"] or not LOAN_DOC.search(dot.get("doc_type") or ""):
                     dot = None  # not the page asked for, or not a deed of trust
-            lead = build_lead(self, row, dot, today=end)
+            parcel = None
+            if dot:
+                try:
+                    parcel = self._parcel(dot, split(row, dot)["borrowers"])
+                except PortalUnavailable as exc:
+                    self.logger.warning(f"{exc}; this filing and the rest wait for the next run")
+                    break
+            lead = build_lead(self, row, dot, today=end, parcel=parcel)
             if lead:
                 leads.append(lead)
-        self.logger.info(f"staging {len(leads)} lead(s), {sum(1 for l in leads if l.mortgage_balance)} with a loan")
+        self.logger.info(f"staging {len(leads)} lead(s), {sum(1 for l in leads if l.mortgage_balance)} with a loan, "
+                         f"{sum(1 for l in leads if l.property_address)} with an address")
         return leads
+
+    def _parcels(self, where: str) -> List[Dict[str, Any]]:
+        res = self.fetch(LAYER, params={"where": where, "outFields": FIELDS, "returnGeometry": "false", "f": "json"})
+        try:
+            data = res.json() if res is not None and res.status_code == 200 else None
+        except ValueError:
+            data = None
+        if not isinstance(data, dict) or "features" not in data:
+            raise PortalUnavailable("parcel layer: no answer")
+        return data["features"]
+
+    def _parcel(self, dot: Dict[str, Any], borrowers: List[str]) -> Optional[Dict[str, Any]]:
+        """The filing's parcel, or None when no match is certain. One to four
+        requests: the deed, the lot and subdivision, then up to two owners."""
+        where = deed_where(dot.get("xrefs") or [])
+        if where:
+            match = choose_by_deed(self._parcels(where), borrowers)
+            if match:
+                return match
+        where = legal_where(dot.get("lot"), dot.get("unit"), dot.get("subdivision"))
+        if where:
+            match = choose_by_legal(self._parcels(where), dot.get("lot"), dot.get("unit"), dot.get("subdivision"), borrowers)
+            if match:
+                return match
+        for borrower in borrowers[:2]:
+            where = owner_where(borrower)
+            match = where and choose_by_owner(self._parcels(where), dot.get("subdivision"), borrowers)
+            if match:
+                return match
+        return None
 
 
 def run() -> dict:
@@ -296,7 +351,8 @@ def dry_run(limit: int = 3) -> dict:
     return {"status": "ok", "would_stage": [
         {"instrument": l.raw_payload["instrument"], "recorded": l.raw_payload["recorded"],
          "borrowers": l.raw_payload["borrowers"], "lenders": l.raw_payload["lenders"],
-         "loan": l.raw_payload["loan"], "subdivision": l.raw_payload["subdivision"]} for l in leads]}
+         "loan": l.raw_payload["loan"], "lot": l.raw_payload["lot"], "subdivision": l.raw_payload["subdivision"],
+         "address": l.property_address, "parcel_match": l.raw_payload["parcel_match"]} for l in leads]}
 
 
 if __name__ == "__main__":
