@@ -38,7 +38,7 @@ Off unless FALCO_DAVIDSON_PORTAL_ENABLED=1 and
 FALCO_DAVIDSON_PORTAL_USERNAME / FALCO_DAVIDSON_PORTAL_PASSWORD are set.
 Check a new setup without writing anything:
 
-    python -m src.bots.davidson_substitute_trustee_bot --dry-run
+    python -m src.bots.davidson_substitute_trustee_bot --dry-run [--env-file PATH]
 
 Distress type: SUBSTITUTION_OF_TRUSTEE.
 """
@@ -272,5 +272,8 @@ def dry_run(limit: int = 3) -> dict:
 
 
 if __name__ == "__main__":
+    if "--env-file" in sys.argv:   # a worktree has no .env of its own
+        from dotenv import load_dotenv
+        load_dotenv(sys.argv[sys.argv.index("--env-file") + 1], override=False)
     print(json.dumps(dry_run() if "--dry-run" in sys.argv else run(), indent=2, default=str))
     sys.exit(0)
