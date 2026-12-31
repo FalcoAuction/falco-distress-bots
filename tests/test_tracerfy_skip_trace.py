@@ -166,11 +166,29 @@ class RunTests(unittest.TestCase):
         vendor = _Vendor(answers={"217 Oleander Ln": hit(person())})
         result, writes, _ = self.go([row()], vendor)
         self.assertEqual((result["status"], result["clean"], result["estimated_cost_usd"]), ("ok", 1, 0.1))
-        rid, change = writes[0]
-        self.assertEqual((rid, change["phone"], change["alternate_phones"]), ("a", "6155550122", ["6155550111"]))
+        # The lookup is recorded at once; the number goes on after the loop.
+        (rid, change), (phone_rid, phones) = writes
+        self.assertNotIn("phone", change)
+        self.assertEqual((phone_rid, phones), ("a", {"phone": "6155550122", "alternate_phones": ["6155550111"]}))
         stored = change["phone_metadata"]["tracerfy_skip_trace"]
-        self.assertEqual(len(stored["all_phones"]), 3)
+        self.assertEqual((rid, stored["primary_phone"], len(stored["all_phones"])), ("a", "6155550122", 3))
         self.assertNotIn("dnc", change["phone_metadata"])
+
+    def test_numbers_are_written_only_after_every_lookup(self):
+        # Setting a phone makes every other clearance stale in the database,
+        # so a number written mid-run would hold the rest of the run.
+        vendor = _Vendor(answers={"217 Oleander Ln": hit(person())})
+        result, writes, asked = self.go([row("a"), row("b"), row("c")], vendor)
+        self.assertEqual((result["clean"], asked.call_count, len(vendor.asked)), (3, 3, 3))
+        kinds = ["phone" if "phone" in change else "record" for _, change in writes]
+        self.assertEqual(kinds, ["record"] * 3 + ["phone"] * 3)
+
+    def test_second_record_of_an_owner_traced_this_run_waits(self):
+        card = {"lane": "pre_foreclosure", "route": "first_trace_review", "owner_group_key": "g1"}
+        rows = [row("a", pilot_review=card), row("b", pilot_review=card)]
+        vendor = _Vendor(answers={"217 Oleander Ln": hit(person())})
+        result, _, _ = self.go(rows, vendor)
+        self.assertEqual((result["clean"], result["held"], len(vendor.asked)), (1, 1, 1))
 
     def test_a_miss_is_recorded_so_it_is_never_bought_twice(self):
         result, writes, _ = self.go([row()], _Vendor())

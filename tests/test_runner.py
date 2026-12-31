@@ -241,6 +241,12 @@ class RunPipelineTests(unittest.TestCase):
             os.environ.pop("FALCO_PAID_DATA_ENABLED", None)
         self.assertEqual((ran, s["critical_incomplete"]), (["e"], ["enformion_skip_trace"]))
 
+    def test_clearance_is_refreshed_straight_before_the_paid_traces(self):
+        names = [n for n, _ in _run_new.NEW_BOTS]
+        at = names.index("tracerfy_skip_trace")
+        self.assertEqual(names[at - 1], "pretrace_check_before_trace")
+        self.assertEqual(names[-1], "pretrace_check")      # the final check still closes the run
+
     def test_a_named_release_runs_only_the_named_paid_bots(self):
         import os
         from unittest.mock import patch

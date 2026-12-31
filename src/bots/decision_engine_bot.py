@@ -285,7 +285,12 @@ class DecisionEngineBot(BotBase):
     expected_min_yield = 1
     max_leads_per_run = 500   # ~$0.40/run at Haiku
 
-    model = "gpt-5-mini"
+    # gpt-5-mini was shut down 2026-12-11 (every call answered 404); OpenAI
+    # lists gpt-6.1-terra as its replacement. Checked 2026-12-31 with this
+    # bot's own parameters (JSON mode, max_completion_tokens). About $1 a
+    # million input tokens and $5 output, roughly a third of a cent a lead.
+    # FALCO_DECISION_MODEL overrides it without a code change.
+    model = os.environ.get("FALCO_DECISION_MODEL", "").strip() or "gpt-6.1-terra"
     # gpt-5-mini is a reasoning model — empirically uses 200-1500 hidden
     # reasoning tokens per call before producing visible output. The
     # first end-to-end run had 97/140 LLM calls return empty content
