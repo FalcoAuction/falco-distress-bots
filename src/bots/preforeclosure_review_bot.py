@@ -45,6 +45,7 @@ from ._preforeclosure_review import (COUNTY_KEY, EVIDENCE_KEY, LINK_KEY, REVIEWE
                                      appointment_card, link_notice, notice_identity, sale_card, sale_state,
                                      same_card, track_of)
 from ._preforeclosure_review import CORRECTION_KEY, name_corrections, shelby_parcel
+from ._davidson_review import review_davidson
 from ._register_index_review import review_register_index
 from ._shelby_trustee_value import HOST, lookup
 from ._trustee_list_match import LIST_KEY, all_staged_books, check_notices, effective_date, page_book
@@ -300,6 +301,8 @@ class PreforeclosureReviewBot(BotBase):
 
         if register_index:
             review_register_index(self, client, today, only, sales, linked_to, patches, plan, counts)
+            # Davidson appointments read from the subscriber portal. No request is made here.
+            review_davidson(self, client, today, only, sales, linked_to, patches, plan, counts)
 
         last_read: Dict[str, Optional[datetime]] = {}
         for row in sales.values():

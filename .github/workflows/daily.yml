@@ -40,6 +40,8 @@ jobs:
       FALCO_PAID_BOTS: ${{ vars.FALCO_PAID_BOTS || 'realestateapi_property' }}
       # 10 records a run at about 10 cents, two runs a day: about $2 a day.
       FALCO_MAX_REALESTATEAPI_PER_RUN: ${{ vars.FALCO_MAX_REALESTATEAPI_PER_RUN || '10' }}
+      # Tracerfy: 25 traces a run unless the variable says otherwise.
+      FALCO_MAX_TRACERFY_PER_RUN: ${{ vars.FALCO_MAX_TRACERFY_PER_RUN || '25' }}
       FALCO_OUTREACH_ENABLED: "0"
       FALCO_ENABLE_LEGACY_STAGES: "0"
       # New leads first in the five rotating scanners. Off until the site
