@@ -15,7 +15,7 @@ The bar is the one the Shelby and Register index paths hold:
     the borrower. A different owner is a conflict and holds.
   - No certain parcel match: the property is not identified and the card holds.
   - No advertised sale date: "Early filing" research hold, with one exception
-    Patrick set on 2026-12-31 for this county only. An early filing goes to
+    Patrick set on 2026-12-31 (Davidson, then Shelby and Williamson). An early filing goes to
     first trace when the owner of record is the borrower, the parcel is an
     exact match, the deed of trust's loan is read, and the county appraisal
     less the loan's scheduled balance leaves EARLY_TRACE_MIN_EQUITY or more.
@@ -25,7 +25,7 @@ The bar is the one the Shelby and Register index paths hold:
 
 The same card serves Williamson appointments read from TitleSearcher
 (titlesearcher_substitute_trustee_bot): a Place carries the county's source
-names, and the early-trace exception stays off there until Patrick extends it.
+names, and the early-trace exception applies there too.
 """
 
 from __future__ import annotations
@@ -36,8 +36,8 @@ from typing import Any, Dict, List, NamedTuple, Optional
 from ._davidson_parcel_match import LAYER
 from ._davidson_portal import BASE
 from ._pilot_review import build_review, debt, source
-from ._preforeclosure_review import (APPOINTMENT_QUIET_DAYS, LANE, LINK_KEY, REVIEWER, SALE_UNKNOWNS, _day, _money,
-                                     is_entity, lead_time, split_names)
+from ._preforeclosure_review import (APPOINTMENT_QUIET_DAYS, EARLY_TRACE_MIN_EQUITY, LANE, LINK_KEY, REVIEWER,
+                                     SALE_UNKNOWNS, _day, _money, is_entity, lead_time, paper_equity, split_names)
 from ._register_index_review import (CONFIRMED, NOTICE_COLUMNS, NOTICE_LOOKBEHIND_DAYS, NOTICE_SOURCES,
                                      _county_spellings, link_notice, notice_identity)
 
@@ -45,17 +45,6 @@ TABLE = "homeowner_requests_staging"
 BOT_SOURCE = "davidson_substitute_trustee"
 COUNTY = "Davidson"
 ROW_COLUMNS = "id,pipeline_lead_key,property_address,source_url,staging_status,staged_at,raw_payload"
-EARLY_TRACE_MIN_EQUITY = 0.30
-
-
-def paper_equity(value: Any, loan: Dict[str, Any]) -> Optional[float]:
-    """Share of the county appraisal left after the one recorded loan, on its
-    scheduled balance. None when either figure is missing. A defaulted loan's
-    payoff is usually higher, and other liens are not counted."""
-    balance = loan.get("amortized_balance") or loan.get("original_amount")
-    if not value or not balance:
-        return None
-    return (float(value) - float(balance)) / float(value)
 
 
 class Place(NamedTuple):
@@ -72,7 +61,7 @@ class Place(NamedTuple):
     assessor: str
     value_basis: str
     ties: Dict[str, str]
-    early_trace: bool    # Patrick's 2026-12-31 exception; Davidson only
+    early_trace: bool    # Patrick's 2026-12-31 exception (see _preforeclosure_review)
 
 
 TIES = {
@@ -105,7 +94,7 @@ WILLIAMSON = Place(
                             "exactly one county parcel"),
         "owner_and_deed": ("The borrower's name matches exactly one county parcel whose last deed is recorded just "
                            "ahead of deed of trust instrument {dot}"),
-    }, early_trace=False)
+    }, early_trace=True)
 
 
 def roll_for_link(raw: Dict[str, Any]) -> Dict[str, Any]:

@@ -56,6 +56,23 @@ WITHDRAWN_AFTER_HOURS = 36
 # A trustee list not read for this long cannot confirm or deny anything.
 SOURCE_STALE_DAYS = 4
 APPOINTMENT_QUIET_DAYS = 150
+# Patrick, 2026-12-31: an early filing with no advertised sale date goes to
+# first trace when the owner of record is the borrower, the parcel is exact,
+# the deed of trust's loan is read, the filing is current, and the county
+# value less the loan leaves this share or more. Davidson first, then Shelby
+# and Williamson the same day. The Register index path still holds.
+EARLY_TRACE_MIN_EQUITY = 0.30
+
+
+def paper_equity(value: Any, loan: Dict[str, Any]) -> Optional[float]:
+    """Share of the county value left after the one recorded loan, on its
+    scheduled balance (the original amount when no balance is worked out).
+    None when either figure is missing. A defaulted loan's payoff is usually
+    higher, and other liens are not counted."""
+    balance = loan.get("amortized_balance") or loan.get("original_amount")
+    if not value or not balance:
+        return None
+    return (float(value) - float(balance)) / float(value)
 
 VALUE_BASIS = {
     "comptroller": ("Tennessee Comptroller county assessment roll appraisal", False),
@@ -662,6 +679,7 @@ def appointment_card(row: Dict[str, Any], link: Dict[str, Any], today: date,
     conflicts: List[str] = []
     verify: List[str] = []
     hold: Optional[str] = None
+    early: Optional[str] = None
     if link.get("status") == "conflict":
         hold = "A published notice is tied to this appointment but describes a different property: " + link["reason"]
         conflicts.append(link["reason"])
@@ -732,11 +750,26 @@ def appointment_card(row: Dict[str, Any], link: Dict[str, Any], today: date,
             # as research, however well verified. It is promoted by the notice.
             loan_text = (f", original loan {_money(economics['known_debt'][0]['amount'])} (not a payoff)"
                          if economics["known_debt"] else "")
-            hold = (f"Early filing: owner {owner} on the county bill matches the borrower, parcel {parcel}, "
-                    f"value estimate {_money(economics['value'])}{loan_text}. No sale date is advertised yet"
-                    + (". Not on the ranked list (a ranking rule such as the fee floor excludes it, or it is not ranked yet)"
-                       if ranked is False else ""))
-            verify.append("Promote when a sale notice or trustee calendar date appears for this loan")
+            facts = (f"owner {owner} on the county bill matches the borrower, parcel {parcel}, "
+                     f"value estimate {_money(economics['value'])}{loan_text}")
+            # Only the county bill's value counts here: a value worked back
+            # from the loan itself would make the equity circular.
+            from_bill = county_ok and bool(county.get("estimated_appraisal"))
+            equity = paper_equity(economics["value"], loan) if from_bill and all_borrowers and parcel else None
+            if equity is not None and equity >= EARLY_TRACE_MIN_EQUITY and status == "active":
+                early = (f"Early filing cleared for first trace before a sale date: {facts}, about {equity:.0%} "
+                         f"equity on paper after the loan's scheduled balance of "
+                         f"{_money(loan.get('amortized_balance') or loan['original_amount'])}. No sale date is "
+                         "advertised yet")
+            else:
+                short = ("equity cannot be worked out from the county bill and the recorded loan" if equity is None
+                         else "the appointment is too old to count as current" if equity >= EARLY_TRACE_MIN_EQUITY
+                         else f"about {equity:.0%} equity on paper, under the {EARLY_TRACE_MIN_EQUITY:.0%} needed "
+                              "to trace before a sale date")
+                hold = (f"Early filing: {facts}; {short}. No sale date is advertised yet"
+                        + (". Not on the ranked list (a ranking rule such as the fee floor excludes it, or it is not ranked yet)"
+                           if ranked is False else ""))
+                verify.append("Promote when a sale notice or trustee calendar date appears for this loan")
         elif ranked is False and not (linked and notice_carded):
             # Same rule as an advertised sale: the lane does not recommend paid
             # contact data for a record the ranking excludes or has not ranked yet.
@@ -784,6 +817,10 @@ def appointment_card(row: Dict[str, Any], link: Dict[str, Any], today: date,
         return build_review(lane=LANE, route="research_hold", route_reason=hold, reviewed_by=REVIEWER, county="Shelby",
                             owner_names=names, today=today, event=event, asset=asset, decider=decider,
                             economics=economics, availability=availability)
+    if early:
+        return build_review(lane=LANE, route="first_trace_review", route_reason=early + ".", reviewed_by=REVIEWER,
+                            county="Shelby", owner_names=names, today=today, event=event, asset=asset,
+                            decider=decider, economics=economics, availability=availability)
     return build_review(
         lane=LANE, route="first_trace_review", reviewed_by=REVIEWER, county="Shelby", owner_names=names, today=today,
         route_reason=("Foreclosure filing with the borrower confirmed on the current county bill, an exact parcel, "

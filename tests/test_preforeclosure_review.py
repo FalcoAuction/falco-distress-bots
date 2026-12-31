@@ -254,11 +254,12 @@ def appt_row(**raw_over):
 
 class AppointmentCardTests(unittest.TestCase):
     def test_verified_early_filing_with_unknown_deadline_is_research(self):
-        card = appointment_card(appt_row(), {"status": "none"}, TODAY)
+        card = appointment_card(appt_row(loan={"original_amount": 150000.0, "loan_date": "2022-01-04"}), {"status": "none"}, TODAY)
         self.assertEqual(card["route"], "research_hold")
         self.assertTrue(card["route_reason"].startswith(
             "Early filing: owner RICKARD SAMANTHA on the county bill matches the borrower, parcel 089026  00007, "
-            "value estimate $160,000, original loan $104,000 (not a payoff)."))
+            "value estimate $160,000, original loan $150,000 (not a payoff); about 6% equity on paper, under the "
+            "30% needed to trace before a sale date. No sale date is advertised yet"))
         self.assertIn("Promote when a sale notice or trustee calendar date appears for this loan",
                       card["availability"]["verify_next"])
         self.assertIn("Have you been able to work anything out", card["availability"]["first_call_question"])
@@ -272,12 +273,37 @@ class AppointmentCardTests(unittest.TestCase):
         self.assertTrue(card["decider"]["verified"])
         self.assertNotIn("—", str(card))
 
-    def test_unranked_early_filing_says_so(self):
+    def test_early_filing_with_30_percent_equity_goes_to_first_trace(self):
+        # Patrick, 2026-12-31: $160,000 county value, $104,000 loan, 35% on paper.
         card = appointment_card(appt_row(), {"status": "none"}, TODAY, ranked=False)
+        self.assertEqual(card["route"], "first_trace_review")
+        self.assertTrue(card["route_reason"].startswith("Early filing cleared for first trace before a sale date"))
+        self.assertIn("about 35% equity on paper", card["route_reason"])
+        self.assertIsNone(card["economics"]["deadline"])
+        edge = appointment_card(appt_row(loan={"original_amount": 112000.0, "loan_date": "2008-01-04"}),
+                                {"status": "none"}, TODAY)
+        self.assertEqual(edge["route"], "first_trace_review")       # exactly 30%
+        under = appointment_card(appt_row(loan={"original_amount": 112100.0, "loan_date": "2008-01-04"}),
+                                 {"status": "none"}, TODAY)
+        self.assertEqual(under["route"], "research_hold")
+
+    def test_early_trace_needs_a_current_filing_the_county_value_and_the_loan(self):
+        old = appointment_card(appt_row(recorded="2026-01-10"), {"status": "none"}, TODAY)
+        self.assertEqual(old["route"], "research_hold")
+        self.assertIn("too old to count as current", old["route_reason"])
+        no_loan = appointment_card(appt_row(loan=None), {"status": "none"}, TODAY)
+        self.assertEqual(no_loan["route"], "research_hold")
+        self.assertIn("equity cannot be worked out", no_loan["route_reason"])
+        other = {**appt_row()["raw"][COUNTY_KEY], "roll_owner": "ROE RICHARD"}
+        self.assertEqual(appointment_card(appt_row(**{COUNTY_KEY: other}), {"status": "none"}, TODAY)["route"],
+                         "research_hold")
+
+    def test_unranked_early_filing_says_so(self):
+        card = appointment_card(appt_row(loan={"original_amount": 150000.0, "loan_date": "2022-01-04"}), {"status": "none"}, TODAY, ranked=False)
         self.assertEqual(card["route"], "research_hold")
         self.assertTrue(card["route_reason"].startswith("Early filing: "))
         self.assertIn("Not on the ranked list", card["route_reason"])
-        ranked = appointment_card(appt_row(), {"status": "none"}, TODAY, ranked=True)
+        ranked = appointment_card(appt_row(loan={"original_amount": 150000.0, "loan_date": "2022-01-04"}), {"status": "none"}, TODAY, ranked=True)
         self.assertEqual(ranked["route"], "research_hold")
         self.assertNotIn("ranked list", ranked["route_reason"])
 
@@ -334,7 +360,7 @@ class AppointmentCardTests(unittest.TestCase):
         self.assertIn("10 days before the first advertisement", card["route_reason"])
         alone = appointment_card(appt_row(), link, TODAY, notice_carded=False)
         self.assertEqual((alone["route"], alone["economics"]["deadline"]), ("first_trace_review", "2026-12-29"))
-        undated = appointment_card(appt_row(), {**link, "sale_date": None}, TODAY, notice_carded=False)
+        undated = appointment_card(appt_row(loan={"original_amount": 150000.0, "loan_date": "2022-01-04"}), {**link, "sale_date": None}, TODAY, notice_carded=False)
         self.assertEqual(undated["route"], "research_hold")
 
     def test_conflicting_notice_holds(self):
