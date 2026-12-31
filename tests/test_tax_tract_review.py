@@ -204,6 +204,11 @@ class ShelbyBotTests(unittest.TestCase):
     def test_review_pass_is_idempotent_and_marks_a_missing_parcel_removed(self):
         row = shelby_row()
         bot = ShelbyTaxSaleBot()
+        # The fixture's Trustee detail predates the mailing address, so the review
+        # re-reads the parcel page. Unmocked, that was a live request to the
+        # Trustee, and the test failed once the county's page stopped listing
+        # this parcel for the sale. A read that returns nothing changes no card.
+        bot.fetch = MagicMock(return_value=None)
         current = {"row-1": {"trustee_sale_date": "2027-04-13", "source_url": row["source_url"], "raw_payload": row["raw_payload"]}}
         client = self.client([row])
         first = bot._review_tracts(client, current, DAY)
