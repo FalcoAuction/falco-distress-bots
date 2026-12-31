@@ -88,6 +88,15 @@ jobs:
       FALCO_HAMILTON_ROD_USER: ${{ secrets.FALCO_HAMILTON_ROD_USER }}
       FALCO_HAMILTON_ROD_PASSWORD: ${{ secrets.FALCO_HAMILTON_ROD_PASSWORD }}
 
+      # ===== Davidson Register of Deeds portal (davidson_substitute_trustee) =====
+      # Flat monthly subscription, no per-lookup cost. The bot reports "off"
+      # and makes no request unless the variable is 1 and both secrets are set.
+      # Separate names from FALCO_DAVIDSON_ROD_* on purpose: the portal allows
+      # one sign-in per user, so two bots must not share the account.
+      FALCO_DAVIDSON_PORTAL_ENABLED: ${{ vars.FALCO_DAVIDSON_PORTAL_ENABLED || '0' }}
+      FALCO_DAVIDSON_PORTAL_USERNAME: ${{ secrets.FALCO_DAVIDSON_PORTAL_USERNAME }}
+      FALCO_DAVIDSON_PORTAL_PASSWORD: ${{ secrets.FALCO_DAVIDSON_PORTAL_PASSWORD }}
+
       # ===== Decision engine (LLM-based lead classifier) =====
       # decision_engine_bot needs OPENAI_API_KEY or it fails with
       # "openai_unavailable". Add this secret in GitHub repo settings if
