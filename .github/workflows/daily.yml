@@ -106,6 +106,16 @@ jobs:
       FALCO_DAVIDSON_PORTAL_USERNAME: ${{ secrets.FALCO_DAVIDSON_PORTAL_USERNAME }}
       FALCO_DAVIDSON_PORTAL_PASSWORD: ${{ secrets.FALCO_DAVIDSON_PORTAL_PASSWORD }}
 
+      # ===== TitleSearcher pay-as-you-go (titlesearcher_substitute_trustee) =====
+      # Williamson appointments of substitute trustee. 25 cents per trustee
+      # name opened; the bot counts its own spend and stops at the cap. Off
+      # unless the variable is 1, FALCO_PAID_DATA_ENABLED is 1 and both
+      # secrets are set.
+      FALCO_TITLESEARCHER_ENABLED: ${{ vars.FALCO_TITLESEARCHER_ENABLED || '0' }}
+      FALCO_TITLESEARCHER_MAX_SPEND_PER_RUN: ${{ vars.FALCO_TITLESEARCHER_MAX_SPEND_PER_RUN || '2.00' }}
+      FALCO_TITLESEARCHER_USERNAME: ${{ secrets.FALCO_TITLESEARCHER_USERNAME }}
+      FALCO_TITLESEARCHER_PASSWORD: ${{ secrets.FALCO_TITLESEARCHER_PASSWORD }}
+
       # ===== Decision engine (LLM-based lead classifier) =====
       # decision_engine_bot needs OPENAI_API_KEY or it fails with
       # "openai_unavailable". Add this secret in GitHub repo settings if
