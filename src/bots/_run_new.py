@@ -68,6 +68,7 @@ from . import tn_probate_bot
 from . import court_rss_bot
 from . import bankruptcy_events_bot
 from . import shelby_substitute_trustee_bot
+from . import davidson_substitute_trustee_bot
 from . import tn_public_notice_bot
 from . import notice_reparse_bot
 from . import court_notices_bot
@@ -227,6 +228,10 @@ NEW_BOTS = [
     # earliest foreclosure signal. 30s between requests (the register asks
     # for it), at most 6 new filings per run: about 7 minutes.
     ("shelby_substitute_trustee", shelby_substitute_trustee_bot.run),
+    # Davidson Register of Deeds subscriber portal: the same signal, one
+    # request per filing. Off (status "off", no request) unless
+    # FALCO_DAVIDSON_PORTAL_ENABLED=1 and the portal sign-in is set.
+    ("davidson_substitute_trustee", davidson_substitute_trustee_bot.run),
     # bankruptcy_schedule_d retired with it (it reads CourtListener RECAP).
     ("tn_public_notice", tn_public_notice_bot.run),
     # Re-reads stored notice excerpts: trustee sales filed as tax notices,
