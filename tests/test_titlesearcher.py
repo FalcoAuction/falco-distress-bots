@@ -228,10 +228,21 @@ class LeadAndCardTests(unittest.TestCase):
                "raw": lead.raw_payload}
         return davidson_card(row, link or {"status": "none"}, TODAY, ranked=True, place=WILLIAMSON)
 
-    def test_early_filing_holds_in_williamson_with_its_own_sources(self):
-        card = self.card(self.lead())
-        self.assertEqual(card["route"], "research_hold")
-        self.assertIn("not extended to this county", card["route_reason"])
+    def test_early_filing_with_equity_goes_to_first_trace_with_its_own_sources(self):
+        # $640,000 county value against a $380,000 loan from 2019.
+        lead = self.lead()
+        card = self.card(lead)
+        self.assertEqual(card["route"], "first_trace_review")
+        self.assertTrue(card["route_reason"].startswith("Early filing cleared for first trace before a sale date"))
+        row = {"id": "row-1", "pipeline_lead_key": "k", "bot_source": mod.TitleSearcherSubstituteTrusteeBot.name,
+               "county": "Williamson", "property_address": lead.property_address,
+               "owner_name_records": "DOE JOHN; DOE JANE", "full_name": "DOE JOHN",
+               "raw_payload": {**lead.raw_payload, "pilot_review": card}, "pilot_review": card}
+        checked = check_row(row, {}, TODAY)
+        self.assertEqual(checked["queue"], "trace_now", checked["reason"])
+        thin = self.card(self.lead(total_appraisal=400000.0))
+        self.assertEqual(thin["route"], "research_hold")
+        self.assertIn("under the 30% needed", thin["route_reason"])
         self.assertEqual(card["county"], "williamson")
         text = repr(card)
         self.assertNotIn("Metro", text)
