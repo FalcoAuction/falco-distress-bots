@@ -27,6 +27,32 @@ def paid_data_enabled() -> bool:
     return os.environ.get("FALCO_PAID_DATA_ENABLED", "").strip() == "1"
 
 
+def released_bots() -> frozenset:
+    """Paid bots the runner may start. Nothing with the switch off. With it
+    on, FALCO_PAID_BOTS (comma-separated names) narrows the release to those
+    bots, so one provider can be turned on without waking every skip trace
+    and phone lookup behind the same switch. Unset or blank means all of
+    them, as before. A name that is not a paid bot releases nothing."""
+    if not paid_data_enabled():
+        return frozenset()
+    named = _named()
+    return PAID_BOTS & named if named else PAID_BOTS
+
+
+def _named() -> set:
+    return {n.strip() for n in os.environ.get("FALCO_PAID_BOTS", "").split(",") if n.strip()}
+
+
+def paid_use_released(*names: str) -> bool:
+    """For paid calls made outside a paid bot (the promoter's Twilio phone
+    check): on with the switch, unless FALCO_PAID_BOTS names a narrower
+    release that includes none of these names."""
+    if not paid_data_enabled():
+        return False
+    named = _named()
+    return not named or bool(named & set(names))
+
+
 class PaidLookupBlocked(RuntimeError):
     """A lookup was refused before any provider request or failure caching."""
 

@@ -241,6 +241,46 @@ class RunPipelineTests(unittest.TestCase):
             os.environ.pop("FALCO_PAID_DATA_ENABLED", None)
         self.assertEqual((ran, s["critical_incomplete"]), (["e"], ["enformion_skip_trace"]))
 
+    def test_a_named_release_runs_only_the_named_paid_bots(self):
+        import os
+        from unittest.mock import patch
+        from src.bots._paid import PAID_BOTS, released_bots
+        clock = FakeClock()
+        ran = []
+        bots = [("tracerfy_skip_trace", lambda: ran.append("t") or {"status": "ok"}),
+                ("middle_tn_dial_probe", lambda: ran.append("d") or {"status": "ok"}),
+                ("realestateapi_property", lambda: ran.append("r") or {"status": "ok"})]
+        with patch.dict(os.environ, {"FALCO_PAID_DATA_ENABLED": "1", "FALCO_PAID_BOTS": " realestateapi_property , not_a_bot"}):
+            s = run_pipeline(bots, budget_seconds=500, reserve_seconds=0, critical=set(), clock=clock, summary_path=None)
+            self.assertEqual(released_bots(), {"realestateapi_property"})
+        self.assertEqual(ran, ["r"])
+        self.assertEqual([b["status"] for b in s["bots"]], ["parked_paid_data", "parked_paid_data", "ok"])
+        # The list never releases anything while the switch is off, and a list of
+        # unknown names releases nothing rather than everything.
+        with patch.dict(os.environ, {"FALCO_PAID_DATA_ENABLED": "0", "FALCO_PAID_BOTS": "realestateapi_property"}):
+            self.assertEqual(released_bots(), frozenset())
+        with patch.dict(os.environ, {"FALCO_PAID_DATA_ENABLED": "1", "FALCO_PAID_BOTS": "typo_bot"}):
+            self.assertEqual(released_bots(), frozenset())
+        with patch.dict(os.environ, {"FALCO_PAID_DATA_ENABLED": "1", "FALCO_PAID_BOTS": ""}):
+            self.assertEqual(released_bots(), PAID_BOTS)
+
+    def test_a_named_release_keeps_twilio_lookups_off(self):
+        import os
+        from unittest.mock import patch
+        from src.bots import _twilio_lookup
+        from src.bots._paid import paid_use_released
+        keys = {"TWILIO_ACCOUNT_SID": "sid", "TWILIO_AUTH_TOKEN": "tok", "FALCO_PAID_DATA_ENABLED": "1"}
+        with patch.object(_twilio_lookup, "TwilioClient", lambda sid, token: "client"):
+            with patch.dict(os.environ, {**keys, "FALCO_PAID_BOTS": "realestateapi_property"}):
+                self.assertFalse(paid_use_released("twilio_lookup"))
+                self.assertIsNone(_twilio_lookup.get_twilio_client())
+            with patch.dict(os.environ, {**keys, "FALCO_PAID_BOTS": ""}):
+                self.assertEqual(_twilio_lookup.get_twilio_client(), "client")
+            with patch.dict(os.environ, {**keys, "FALCO_PAID_BOTS": "middle_tn_twilio_lookup"}):
+                self.assertEqual(_twilio_lookup.get_twilio_client(), "client")
+            with patch.dict(os.environ, {**keys, "FALCO_PAID_DATA_ENABLED": "0", "FALCO_PAID_BOTS": ""}):
+                self.assertIsNone(_twilio_lookup.get_twilio_client())
+
     def test_reserve_only_protects_critical_bots_still_ahead(self):
         clock = FakeClock()
         # No critical bot selected (the weekly --only case): nothing to
