@@ -285,7 +285,13 @@ class TracerfySkipTraceBot(BotBase):
         out.sort(key=lambda r: (str(_d(r.get("pretrace_check")).get("deadline") or "9999-12-31"), str(r["id"])))
         return out
 
-    def _write(self, client, row: Dict[str, Any], result: Dict[str, Any]) -> None:
+    def _write(self, client, row: Dict[str, Any], result: Dict[str, Any]) -> Dict[str, Any]:
+        """Record a paid lookup at once, and return the phone columns to set
+        when the run's lookups are done. Setting a phone on a reviewed row
+        advances the database's clearance revision, which makes every other
+        cleared row stale: written straight away, the first number found
+        would hold the rest of the run (no trace was ever bought after one).
+        The record of the lookup itself touches neither."""
         meta = dict(_d(row.get("phone_metadata")))
         clean = [p["phone"] for p in result["phones"] if p["clean"]]
         meta[KEY] = {
@@ -295,14 +301,15 @@ class TracerfySkipTraceBot(BotBase):
             "litigator": result.get("litigator"), "deceased": result.get("deceased"),
             "flags_source": "Tracerfy instant trace (vendor screen, not the registry)",
         }
-        update: Dict[str, Any] = {"phone_metadata": meta}
         if result["outcome"] == "litigator":
             meta["dnc"] = True          # the CRM refuses calls and texts on a lead flagged this way
+        client.table(TABLE).update({"phone_metadata": meta}).eq("id", row["id"]).execute()
+        phones: Dict[str, Any] = {}
         if clean:
-            update["phone"] = clean[0]
+            phones["phone"] = clean[0]
             if clean[1:]:
-                update["alternate_phones"] = clean[1:]
-        client.table(TABLE).update(update).eq("id", row["id"]).execute()
+                phones["alternate_phones"] = clean[1:]
+        return phones
 
     @paid_run
     def run(self) -> Dict[str, Any]:
@@ -310,6 +317,8 @@ class TracerfySkipTraceBot(BotBase):
         counts = {k: 0 for k in ("attempted", "clean", "no_hit", "owner_not_matched", "deceased", "litigator",
                                  "no_phones", "all_flagged", "held", "skipped_input")}
         error: Optional[str] = None
+        pending: List[Tuple[str, Dict[str, Any]]] = []     # (row id, phone columns), written after the loop
+        traced_groups: set = set()
         zero = dict(fetched_count=0, parsed_count=0, staged_count=0, duplicate_count=0)
 
         def done(status: str, message: Optional[str] = None) -> Dict[str, Any]:
@@ -346,6 +355,13 @@ class TracerfySkipTraceBot(BotBase):
             if vendor.balance() < len(candidates) * CREDITS_PER_HIT:
                 return done("failed", "credit balance is below what this run can use; nothing was looked up")
             for row in candidates:
+                group = _d(row.get("pilot_review")).get("owner_group_key")
+                if group and group in traced_groups:
+                    # The clearance was given before this owner's other record
+                    # got a number; the next run's check decides this one.
+                    counts["held"] += 1
+                    self.logger.info("paid lookup held id=%s reason=owner_group_traced_this_run", row["id"])
+                    continue
                 query, reason = lookup_input(row)
                 if query is None:
                     counts["skipped_input"] += 1
@@ -361,12 +377,27 @@ class TracerfySkipTraceBot(BotBase):
                 result = read_result(query, vendor.lookup(query))
                 # A failed write here stops the run: the lookup is paid for and
                 # must not be bought again blind on the next row or the next run.
-                self._write(client, row, result)
+                phones = self._write(client, row, result)
                 counts[result["outcome"]] += 1
+                if phones:
+                    pending.append((row["id"], phones))
+                    if group:
+                        traced_groups.add(group)
         except TraceBlocked as exc:
             error = str(exc)
         except Exception as exc:
             error = f"{type(exc).__name__}: {exc}\n{tb.format_exc()}"
+        # Numbers go on after the last lookup, whatever stopped the loop.
+        unwritten = 0
+        for row_id, phones in pending:
+            try:
+                client.table(TABLE).update(phones).eq("id", row_id).execute()
+            except Exception as exc:  # noqa: BLE001
+                unwritten += 1
+                self.logger.error("phone not written id=%s (%s); it is kept under phone_metadata.%s.primary_phone",
+                                  row_id, type(exc).__name__, KEY)
+        if unwritten and not error:
+            error = f"{unwritten} traced number(s) were bought but not written to the phone column"
         if error:
             self.logger.error("FAILED: %s", error.splitlines()[0])
             return done("failed", error)

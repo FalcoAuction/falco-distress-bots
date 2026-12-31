@@ -402,8 +402,14 @@ NEW_BOTS = [
     ("foreclosure_results", foreclosure_results_bot.run),
     # Mondays only, shadow only: which ranking signals matched recorded outcomes.
     ("rank_learning", rank_learning_bot.run),
-    # PAID, parked with the rest. Statewide; reads only rows the previous
-    # run's final check cleared (trace_now), so it goes first.
+    # A clearance is only good for the database revision it was given at, and
+    # every promotion, card change and workflow write above advances that
+    # revision. The final check at the end of the previous run is therefore
+    # always stale by now (three runs on 2026-12-31 bought no trace for this
+    # reason), so the check runs again here, straight before the paid traces.
+    ("pretrace_check_before_trace", pretrace_check_bot.run),
+    # PAID, parked with the rest. Statewide; reads only rows the check just
+    # above cleared (trace_now).
     ("tracerfy_skip_trace", tracerfy_skip_trace_bot.run),
     ("middle_tn_skiptrace", middle_tn_skiptrace_bot.run),
     # Enformion waterfall AFTER BatchData (targets its no-phone misses +
