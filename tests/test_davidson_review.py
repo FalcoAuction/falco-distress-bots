@@ -16,8 +16,11 @@ def staged(**over):
            "deed_of_trust": {"instrument": "201905010012345", "code": "DOT"},
            "parcel_match": {"basis": "deed_instrument", "address": "123 MADE UP LN, NASHVILLE, TN 37211",
                             "apn": "14700012300", "owner": "DOE, JOHN & JANE", "legal": "LOT 5 SAMPLE HILLS",
-                            "land_use": "SINGLE FAMILY", "total_appraisal": 410000, "owner_is_borrower": True},
-           "loan": {"original_amount": 180000.0, "loan_date": "2019-05-01"}, "dot_checked_at": "2026-12-30"}
+                            "land_use": "SINGLE FAMILY", "total_appraisal": 410000, "owner_is_borrower": True,
+                            "parcel_id": "14700012300", "checked_on": "2026-12-30",
+                            "source_url": "https://maps.nashville.gov/arcgis/rest/services/Cadastral/Parcels/MapServer/0/query"},
+           "loan": {"original_amount": 380000.0, "loan_date": "2019-05-01", "amortized_balance": 330000.0},
+           "dot_checked_at": "2026-12-30"}
     raw.update(over)
     return {"id": "row-1", "property_address": (raw.get("parcel_match") or {}).get("address"),
             "source_url": "https://www.davidsonportal.com", "raw": raw}
@@ -35,14 +38,53 @@ class CardTests(unittest.TestCase):
         self.assertEqual(card["route"], "research_hold")
         self.assertTrue(card["route_reason"].startswith("Early filing"))
         self.assertIn("$410,000", card["route_reason"])
-        self.assertIn("$180,000", card["route_reason"])
+        self.assertIn("$380,000", card["route_reason"])
+        self.assertIn("about 20% equity on paper, under the 30% needed", card["route_reason"])
         eco = card["economics"]
         self.assertEqual((eco["value"], eco["value_is_estimate"], eco["deadline"]), (410000.0, False, None))
         self.assertEqual((eco["known_debt"][0]["kind"], eco["known_debt"][0]["amount"], eco["known_debt"][0]["loan_date"]),
-                         ("mortgage_original", 180000.0, "2019-05-01"))
+                         ("mortgage_original", 380000.0, "2019-05-01"))
         self.assertEqual((card["decider"]["name"], card["decider"]["verified"]), ("DOE, JOHN & JANE", True))
         self.assertEqual((card["asset"]["parcel"], card["county"]), ("14700012300", "davidson"))
         self.assertIn("201905010012345", card["asset"]["tie"])
+
+    def test_early_filing_with_thirty_percent_equity_goes_to_first_trace(self):
+        rich = {"original_amount": 180000.0, "loan_date": "2019-05-01", "amortized_balance": 158000.0}
+        card = davidson_card(staged(loan=rich), NONE, TODAY, ranked=False)
+        self.assertEqual((card["route"], card["economics"]["deadline"]), ("first_trace_review", None))
+        self.assertIn("about 61% equity on paper", card["route_reason"])
+        self.assertIn("No sale date is advertised yet", card["route_reason"])
+        # Exactly at the line counts; just under does not.
+        at = {"original_amount": 300000.0, "amortized_balance": 287000.0, "loan_date": "2024-05-01"}
+        self.assertEqual(davidson_card(staged(loan=at), NONE, TODAY)["route"], "first_trace_review")
+        under = {**at, "amortized_balance": 287100.0}
+        self.assertEqual(davidson_card(staged(loan=under), NONE, TODAY)["route"], "research_hold")
+
+    def test_early_trace_needs_the_loan_a_current_filing_and_the_borrower_as_owner(self):
+        rich = {"original_amount": 180000.0, "loan_date": "2019-05-01", "amortized_balance": 158000.0}
+        no_loan = davidson_card(staged(loan=None), NONE, TODAY)
+        self.assertEqual(no_loan["route"], "research_hold")
+        self.assertIn("equity cannot be worked out", no_loan["route_reason"])
+        old = davidson_card(staged(loan=rich, recorded="2026-06-01"), NONE, TODAY)
+        self.assertEqual(old["route"], "research_hold")
+        parcel = {**staged()["raw"]["parcel_match"], "owner": "ROE, RICHARD", "owner_is_borrower": False}
+        self.assertEqual(davidson_card(staged(loan=rich, parcel_match=parcel), NONE, TODAY)["route"], "research_hold")
+        company = {**staged()["raw"]["parcel_match"], "owner": "SAMPLE HOMES LLC"}
+        self.assertEqual(davidson_card(staged(loan=rich, borrowers=["SAMPLE HOMES LLC"], parcel_match=company),
+                                       NONE, TODAY)["route"], "research_hold")
+        self.assertEqual(davidson_card(staged(loan=rich, parcel_match=None), NONE, TODAY)["route"], "research_hold")
+
+    def test_an_early_trace_card_passes_the_pretrace_check(self):
+        from src.bots._pretrace_check import check_row
+        rich = {"original_amount": 180000.0, "loan_date": "2019-05-01", "amortized_balance": 158000.0}
+        s = staged(loan=rich)
+        card = davidson_card(s, NONE, TODAY)
+        row = {"id": "row-1", "pipeline_lead_key": "k", "bot_source": "davidson_substitute_trustee", "county": "Davidson",
+               "property_address": s["property_address"], "owner_name_records": "DOE JOHN; DOE JANE",
+               "full_name": "DOE JOHN", "raw_payload": {**s["raw"], "pilot_review": card}, "pilot_review": card}
+        result = check_row(row, {}, TODAY)
+        self.assertEqual(result["queue"], "trace_now", result["reason"])
+        self.assertIsNone(result["deadline"])
 
     def test_advertised_sale_makes_it_a_first_trace_card(self):
         card = davidson_card(staged(), link(), TODAY, ranked=True)
@@ -66,7 +108,7 @@ class CardTests(unittest.TestCase):
         self.assertEqual(card["route"], "research_hold")
         self.assertIn("not identified", card["route_reason"])
         self.assertIsNone(card["economics"]["value"])
-        self.assertEqual(card["economics"]["known_debt"][0]["amount"], 180000.0)
+        self.assertEqual(card["economics"]["known_debt"][0]["amount"], 380000.0)
 
     def test_company_owner_holds(self):
         parcel = {**staged()["raw"]["parcel_match"], "owner": "SAMPLE HOMES LLC"}

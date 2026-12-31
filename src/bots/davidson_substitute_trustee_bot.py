@@ -163,7 +163,10 @@ def build_lead(bot: BotBase, row: Dict[str, Any], dot: Optional[Dict[str, Any]],
             "description": row.get("description"),
             "lot": (dot or {}).get("lot"), "unit": (dot or {}).get("unit"), "block": (dot or {}).get("block"),
             "subdivision": (dot or {}).get("subdivision"), "parcel_id": (dot or {}).get("parcel_id") or (parcel or {}).get("apn"),
-            "parcel_match": parcel,
+            # parcel_id, checked_on and source_url are the names the pretrace
+            # check reads a county owner record by.
+            "parcel_match": ({**parcel, "parcel_id": parcel.get("apn"), "source_url": LAYER,
+                              "checked_on": (today or date.today()).isoformat()} if parcel else None),
             "loan": loan or None,
             "dot_checked_at": (today or date.today()).isoformat() if dot else None,
         },

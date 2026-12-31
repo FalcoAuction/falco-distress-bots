@@ -14,7 +14,13 @@ The bar is the one the Shelby and Register index paths hold:
   - Owner counts as confirmed only when the Metro parcel's owner of record is
     the borrower. A different owner is a conflict and holds.
   - No certain parcel match: the property is not identified and the card holds.
-  - No advertised sale date: "Early filing" research hold, never first trace.
+  - No advertised sale date: "Early filing" research hold, with one exception
+    Patrick set on 2026-12-31 for this county only. An early filing goes to
+    first trace when the owner of record is the borrower, the parcel is an
+    exact match, the deed of trust's loan is read, and the county appraisal
+    less the loan's scheduled balance leaves EARLY_TRACE_MIN_EQUITY or more.
+    Everything else about the bar is the same, and the pretrace check still
+    decides whether a trace is bought.
   - The lender and the trustee are never the owner or the decider.
 """
 
@@ -35,6 +41,19 @@ TABLE = "homeowner_requests_staging"
 BOT_SOURCE = "davidson_substitute_trustee"
 COUNTY = "Davidson"
 ROW_COLUMNS = "id,pipeline_lead_key,property_address,source_url,staging_status,staged_at,raw_payload"
+EARLY_TRACE_MIN_EQUITY = 0.30
+
+
+def paper_equity(value: Any, loan: Dict[str, Any]) -> Optional[float]:
+    """Share of the county appraisal left after the one recorded loan, on its
+    scheduled balance. None when either figure is missing. A defaulted loan's
+    payoff is usually higher, and other liens are not counted."""
+    balance = loan.get("amortized_balance") or loan.get("original_amount")
+    if not value or not balance:
+        return None
+    return (float(value) - float(balance)) / float(value)
+
+
 TIES = {
     "deed_instrument": "The Metro parcel record's last deed is the deed cross-referenced on deed of trust instrument {dot}",
     "legal_description": "The lot and subdivision on deed of trust instrument {dot} match exactly one Metro parcel",
@@ -128,6 +147,7 @@ def davidson_card(row: Dict[str, Any], link: Dict[str, Any], today: date,
     conflicts: List[str] = []
     verify: List[str] = []
     hold: Optional[str] = None
+    early: Optional[str] = None
     if link.get("status") == "conflict":
         hold = "A published notice is tied to this appointment but describes a different property: " + link["reason"]
         conflicts.append(link["reason"])
@@ -173,11 +193,24 @@ def davidson_card(row: Dict[str, Any], link: Dict[str, Any], today: date,
             # advertised sale date is research, however well verified.
             loan_text = (f", original loan {_money(economics['known_debt'][0]['amount'])} (not a payoff)"
                          if economics["known_debt"] else "")
-            hold = (f"Early filing: owner {owner} on the Metro parcel matches the borrower, parcel {apn}, "
-                    f"county appraisal {_money(economics['value'])}{loan_text}. No sale date is advertised yet"
-                    + (". Not on the ranked list (a ranking rule such as the fee floor excludes it, or it is not ranked yet)"
-                       if ranked is False else ""))
-            verify.append("Promote when a sale notice or trustee calendar date appears for this loan")
+            equity = paper_equity(economics["value"], loan)
+            facts = (f"owner {owner} on the Metro parcel matches the borrower, parcel {apn}, "
+                     f"county appraisal {_money(economics['value'])}{loan_text}")
+            if equity is not None and equity >= EARLY_TRACE_MIN_EQUITY and status == "active":
+                # Patrick's 2026-12-31 exception for Davidson (see the module note).
+                early = (f"Early filing cleared for first trace before a sale date: {facts}, about {equity:.0%} "
+                         f"equity on paper after the loan's scheduled balance of "
+                         f"{_money(loan.get('amortized_balance') or loan['original_amount'])}. No sale date is "
+                         "advertised yet")
+            else:
+                short = ("the loan amount is not read, so equity cannot be worked out" if equity is None
+                         else "the appointment is too old to count as current" if equity >= EARLY_TRACE_MIN_EQUITY
+                         else f"about {equity:.0%} equity on paper, under the {EARLY_TRACE_MIN_EQUITY:.0%} needed "
+                              "to trace before a sale date")
+                hold = (f"Early filing: {facts}; {short}. No sale date is advertised yet"
+                        + (". Not on the ranked list (a ranking rule such as the fee floor excludes it, or it is not ranked yet)"
+                           if ranked is False else ""))
+                verify.append("Promote when a sale notice or trustee calendar date appears for this loan")
         elif ranked is False and not (linked and notice_carded):
             hold = ("Owner, parcel and value are verified, but the record is not on the ranked list (it fails a ranking "
                     "rule such as the expected fee floor, or the nightly ranking has not picked it up yet)")
@@ -215,6 +248,8 @@ def davidson_card(row: Dict[str, Any], link: Dict[str, Any], today: date,
             "later date is published. The pre-sale window is closed."), **common)
     if hold:
         return build_review(route="research_hold", route_reason=hold, **common)
+    if early:
+        return build_review(route="first_trace_review", route_reason=early + ".", **common)
     return build_review(route="first_trace_review", route_reason=(
         "Foreclosure filing with the borrower confirmed as owner of record on the Metro parcel, an exact parcel, "
         f"a county appraisal and a sale advertised for {economics['deadline']}."), **common)
@@ -246,7 +281,7 @@ def review_davidson(bot, client, today: date, only: Optional[set], sales: Dict[s
 def _review(bot, client, today: date, only: Optional[set], sales: Dict[str, Dict[str, Any]],
             linked_to: Dict[str, Dict[str, Any]], patches: Dict[str, Dict[str, Any]],
             plan: List[Dict[str, Any]], counts: Dict[str, int]) -> None:
-    counts.update(davidson_appointments=0, davidson_owner_confirmed=0, davidson_linked=0, davidson_early=0)
+    counts.update(davidson_appointments=0, davidson_owner_confirmed=0, davidson_linked=0, davidson_early=0, davidson_early_trace=0)
     cutoff = (today - timedelta(days=bot.appointment_lookback_days)).isoformat()
     rows = bot._page(lambda: client.table(TABLE).select(ROW_COLUMNS).eq("bot_source", BOT_SOURCE)
                      .in_("staging_status", ["pending", "promoted"]).gte("staged_at", cutoff))
@@ -279,7 +314,9 @@ def _review(bot, client, today: date, only: Optional[set], sales: Dict[str, Dict
         card = davidson_card({**row, "raw": raw}, link, today,
                              notice_carded=link.get("staging_id") in sales and (only is None or link.get("staging_id") in only),
                              ranked=row["id"] in ranked)
-        if card["route"] == "research_hold" and card["route_reason"].startswith("Early filing"):
+        if card["route_reason"].startswith("Early filing cleared"):
+            counts["davidson_early_trace"] += 1
+        elif card["route"] == "research_hold" and card["route_reason"].startswith("Early filing"):
             counts["davidson_early"] += 1
         bot._plan_card(row["id"], raw.get("pilot_review"), card, patch, counts)
         if patch:
