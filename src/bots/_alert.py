@@ -61,7 +61,7 @@ except ImportError:
 
 from ._base import _supabase
 from .bot_health_monitor import EXPECTED_BOTS
-from ._paid import PAID_BOTS, paid_data_enabled
+from ._paid import PAID_BOTS, paid_data_enabled, released_bots
 
 SUMMARY_PATH = Path("out/reports/new_bots_summary.json")
 RESEND_URL = "https://api.resend.com/emails"
@@ -180,7 +180,7 @@ def build_alerts(
     ack = ACKNOWLEDGED if acknowledged is None else acknowledged
     exp = EXPECTED_BOTS if expected is None else expected
     if parked is None:
-        parked = frozenset() if paid_data_enabled() else PAID_BOTS
+        parked = PAID_BOTS - released_bots()
     out: Dict[str, List[str]] = defaultdict(list)
 
     by_bot: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
@@ -224,7 +224,7 @@ def build_alerts(
             out["known"].append(f"{bot}: {latest.get('status')} ({ack[bot]})")
             continue
         if bot in parked:
-            out["parked"].append(f"{bot}: paid data off (FALCO_PAID_DATA_ENABLED=1 to run)")
+            out["parked"].append(f"{bot}: paid data off or not in FALCO_PAID_BOTS")
             continue
 
         recent = [r for r in runs if (_parse_ts(r.get("started_at")) or now) >= day_ago]

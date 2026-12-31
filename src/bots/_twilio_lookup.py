@@ -35,7 +35,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 
-from ._paid import PaidLookupBlocked, paid_data_enabled, qualified_trace_input
+from ._paid import PaidLookupBlocked, paid_data_enabled, paid_use_released, qualified_trace_input
 
 try:
     from twilio.rest import Client as TwilioClient
@@ -59,7 +59,9 @@ def get_twilio_client() -> Optional[Any]:
     Callers should treat None as "skip Twilio gracefully" rather than
     error out.
     """
-    if TwilioClient is None or not paid_data_enabled():
+    # A narrow release (FALCO_PAID_BOTS) that names no Twilio user keeps
+    # every Twilio lookup off, the promoter's included.
+    if TwilioClient is None or not paid_use_released("twilio_lookup", "middle_tn_twilio_lookup", "middle_tn_dial_probe"):
         return None
     sid = os.environ.get("TWILIO_ACCOUNT_SID", "").strip()
     token = os.environ.get("TWILIO_AUTH_TOKEN", "").strip()

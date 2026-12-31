@@ -31,8 +31,15 @@ jobs:
     timeout-minutes: 90
 
     env:
-      # Release hold: data spending and outbound actions require a later release.
-      FALCO_PAID_DATA_ENABLED: "0"
+      # Paid data: released by Patrick 2026-12-31, narrowly. The repository
+      # variable FALCO_PAID_DATA_ENABLED turns the switch on; FALCO_PAID_BOTS
+      # names the only paid bots the runner may start (default: recorded loans
+      # from RealEstateAPI, no phone lookups, no skip traces). The database
+      # paid_data control must also be on. Outbound actions stay held.
+      FALCO_PAID_DATA_ENABLED: ${{ vars.FALCO_PAID_DATA_ENABLED || '0' }}
+      FALCO_PAID_BOTS: ${{ vars.FALCO_PAID_BOTS || 'realestateapi_property' }}
+      # 10 records a run at about 10 cents, two runs a day: about $2 a day.
+      FALCO_MAX_REALESTATEAPI_PER_RUN: ${{ vars.FALCO_MAX_REALESTATEAPI_PER_RUN || '10' }}
       FALCO_OUTREACH_ENABLED: "0"
       FALCO_ENABLE_LEGACY_STAGES: "0"
       # New leads first in the five rotating scanners. Off until the site
@@ -151,6 +158,10 @@ jobs:
 
       - name: Run Falco pipeline (legacy bot scrapers -> Supabase)
         run: python -m src.run_all
+        env:
+          # The narrow paid release is for src.bots._run_new only. The legacy
+          # stage has its own ATTOM and OpenAI calls behind the same switch.
+          FALCO_PAID_DATA_ENABLED: "0"
         continue-on-error: true   # legacy stage; ~30s; must not block the new one
 
       - name: Restore Florida roll cache (DOR parcels + Sunbiz index)

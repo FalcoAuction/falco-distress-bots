@@ -37,7 +37,7 @@ except ImportError:
     pass
 
 from ._base import BotTimeout, close_open_runs
-from ._paid import PAID_BOTS, paid_data_enabled
+from ._paid import PAID_BOTS, paid_data_enabled, released_bots
 
 from . import hud_reo_bot
 from . import shelby_receiver_roster_bot
@@ -565,7 +565,7 @@ def run_pipeline(
     timeouts = timeouts if timeouts is not None else BOT_TIMEOUTS
     critical = critical if critical is not None else CRITICAL_BOTS
     quick = quick if quick is not None else QUICK_REVIEW_BOTS
-    parked = set() if paid_data_enabled() else PAID_BOTS
+    parked = PAID_BOTS - released_bots()
     critical = critical - parked
     t0 = clock()
     summary: Dict[str, Any] = {
@@ -601,7 +601,7 @@ def run_pipeline(
         critical_ahead = any(n in critical for n, _ in bots[i + 1:])
 
         if name in parked:
-            print(f"\n[{name}] PARKED (paid data off; set FALCO_PAID_DATA_ENABLED=1 to run)")
+            print(f"\n[{name}] PARKED (paid data off, or this bot is not named in FALCO_PAID_BOTS)")
             summary["bots"].append({"bot": name, "status": "parked_paid_data", "elapsed": 0.0})
             _flush()
             continue
