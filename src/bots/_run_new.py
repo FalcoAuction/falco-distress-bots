@@ -473,6 +473,7 @@ BOT_TIMEOUTS = {
     "hamilton_tax_delinquent": 1200,  # weekly only; 2,000-lead CSV
     "foreclosure_results": 510,    # stops itself at 7 min, plus one 30 s wait and a read
     "davidson_assessor": 480,      # 150 x 1.5s throttle + fetches
+    "titlesearcher_substitute_trustee": 900,  # three counties at 3 s a request; it stops itself at 780 s
     "comptroller_parcels": 900,    # 54k-row scan + up to 1500 debtor searches (~0.1s)
 }
 

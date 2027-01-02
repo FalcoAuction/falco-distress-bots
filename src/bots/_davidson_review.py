@@ -25,7 +25,8 @@ The bar is the one the Shelby and Register index paths hold:
 
 The same card serves Williamson appointments read from TitleSearcher
 (titlesearcher_substitute_trustee_bot): a Place carries the county's source
-names, and the early-trace exception applies there too.
+names, and the early-trace exception applies there too. Wilson and Maury
+appointments come from the same bot; each row's county picks its Place.
 """
 
 from __future__ import annotations
@@ -44,7 +45,7 @@ from ._register_index_review import (CONFIRMED, NOTICE_COLUMNS, NOTICE_LOOKBEHIN
 TABLE = "homeowner_requests_staging"
 BOT_SOURCE = "davidson_substitute_trustee"
 COUNTY = "Davidson"
-ROW_COLUMNS = "id,pipeline_lead_key,property_address,source_url,staging_status,staged_at,raw_payload"
+ROW_COLUMNS = "id,pipeline_lead_key,county,property_address,source_url,staging_status,staged_at,raw_payload"
 
 
 class Place(NamedTuple):
@@ -95,6 +96,38 @@ WILLIAMSON = Place(
         "owner_and_deed": ("The borrower's name matches exactly one county parcel whose last deed is recorded just "
                            "ahead of deed of trust instrument {dot}"),
     }, early_trace=True)
+
+
+_STATE_TIES = {
+    "owner_and_legal": ("The borrower's name and the lot and subdivision on deed of trust instrument {dot} match "
+                        "exactly one county parcel"),
+    "owner_and_deed": ("The borrower's name matches exactly one county parcel whose last deed is recorded just "
+                       "ahead of deed of trust instrument {dot}"),
+}
+
+# Wilson and Maury come from the same TitleSearcher bot; a row's county says
+# which card it gets. Maury's layer carries the 2025 tax year's appraisal.
+WILSON = Place(
+    key="wilson", county="Wilson", bot_source="titlesearcher_substitute_trustee",
+    register="Wilson County Register of Deeds index on TitleSearcher", base="https://www.titlesearcher.com",
+    layer_name="Wilson County assessor parcel table, as published in the county's parcel layer",
+    layer="https://services2.arcgis.com/0lW6bjFI0RIjy5uB/arcgis/rest/services/Wilson_Parcels/FeatureServer/0/query",
+    parcel="county parcel", parcel_full="Wilson County parcel", assessor="Wilson County assessor",
+    value_basis=("Wilson County assessor total appraisal, as published in the county's parcel layer. "
+                 "A county appraisal, not a market value"),
+    ties=_STATE_TIES, early_trace=True)
+
+MAURY = Place(
+    key="maury", county="Maury", bot_source="titlesearcher_substitute_trustee",
+    register="Maury County Register of Deeds index on TitleSearcher", base="https://www.titlesearcher.com",
+    layer_name="Maury County assessor parcel table, as published in the City of Columbia parcel layer",
+    layer="https://services6.arcgis.com/ubRvNDgGwwJuZMcL/arcgis/rest/services/Parcels/FeatureServer/1/query",
+    parcel="county parcel", parcel_full="Maury County parcel", assessor="Maury County assessor",
+    value_basis=("Maury County assessor total appraisal for the 2025 tax year, as published in the City of Columbia "
+                 "parcel layer. A county appraisal more than a year old, not a market value"),
+    ties=_STATE_TIES, early_trace=True)
+
+TITLESEARCHER_PLACES = (WILLIAMSON, WILSON, MAURY)
 
 
 def roll_for_link(raw: Dict[str, Any]) -> Dict[str, Any]:
@@ -324,7 +357,9 @@ def _review(bot, client, today: date, only: Optional[set], sales: Dict[str, Dict
     cutoff = (today - timedelta(days=bot.appointment_lookback_days)).isoformat()
     rows = bot._page(lambda: client.table(TABLE).select(ROW_COLUMNS).eq("bot_source", place.bot_source)
                      .in_("staging_status", ["pending", "promoted"]).gte("staged_at", cutoff))
-    rows = [r for r in rows if isinstance(r.get("raw_payload"), dict) and (only is None or r["id"] in only)]
+    rows = [r for r in rows if isinstance(r.get("raw_payload"), dict) and (only is None or r["id"] in only)
+            # Several counties share one bot; a row without a county is the place's own.
+            and (r.get("county") or place.county).strip().lower() == place.county.lower()]
     if not rows:
         return
     recorded = [d for d in (_day(r["raw_payload"].get("recorded")) for r in rows) if d]

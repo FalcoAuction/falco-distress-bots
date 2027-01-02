@@ -6,7 +6,8 @@ from datetime import date
 from unittest.mock import MagicMock, patch
 
 from src.bots import titlesearcher_substitute_trustee_bot as mod
-from src.bots._davidson_review import WILLIAMSON, davidson_card
+from src.bots import _state_parcel_match as state_match
+from src.bots._davidson_review import MAURY, WILLIAMSON, WILSON, _review, davidson_card
 from src.bots._pretrace_check import check_row
 from src.bots._titlesearcher import (billed_rate, csrf_token, deed_of_trust_ref, is_trustee_name, open_params,
                                      parse_detail, parse_names, parse_rows, signed_in)
@@ -199,10 +200,115 @@ class SpendTests(unittest.TestCase):
             bot.spent += 0.25
             return []
         bot._open = fake_open
+        bot._open_county = lambda county: None
         with patch.dict(os.environ, {"FALCO_TITLESEARCHER_MAX_SPEND_PER_RUN": "0.50"}):
             self.assertEqual(bot._collect(), [])
+        # One cap for every county: two names in the first, none after.
         self.assertEqual(len(opened), 2)
         self.assertEqual(bot.spent, 0.5)
+
+    def test_each_county_is_searched_with_its_own_document_codes(self):
+        bot = self.bot()
+        bot._today = lambda: TODAY
+        asked, opened_counties = [], []
+        bot._request = MagicMock(side_effect=lambda *a, **k: asked.append(k["params"]["itype"]) or response(
+            "<html>Your search found <b>0</b> unique name(s)</html>"))
+        bot._open_county = lambda county: opened_counties.append(county.name)
+        self.assertEqual(bot._collect(), [])
+        self.assertEqual(opened_counties, ["Williamson", "Wilson", "Maury"])
+        words = len(mod.TRUSTEE_SEARCHES)
+        self.assertEqual(asked, ["AT"] * words + ["APST"] * words + ["APST"] * words + ["AST"] * words)
+
+    def test_a_filing_staged_in_one_county_does_not_hide_another_countys(self):
+        bot = self.bot()
+        bot._today = lambda: TODAY
+        bot._request = MagicMock(side_effect=lambda *a, **k: response(SEARCH))
+        bot._open_county = lambda county: None
+        opened = []
+        bot._open = lambda name, cap: opened.append(name) or []
+        bot._staged = lambda start: [{"key": "k", "county": "Wilson", "trustees": ["SAMPLE TRUSTEE PLLC (SUB TR)"]}] * 3
+        with patch.object(mod, "COUNTIES", mod.COUNTIES[:2]), patch.object(mod, "TRUSTEE_SEARCHES", ("SAMPLE",)):
+            bot._collect()
+        self.assertEqual(len(opened), 1)       # Williamson's three filings are still unread; Wilson's are held
+
+    def test_out_of_time_stops_before_the_next_county_and_keeps_what_was_read(self):
+        bot = self.bot()
+        bot._today = lambda: TODAY
+        bot.search_seconds = -1
+        bot._open_county = MagicMock()
+        self.assertEqual(bot._collect(), [])
+        bot._open_county.assert_not_called()
+
+    def test_a_county_that_fails_after_filings_were_read_does_not_lose_them(self):
+        bot = self.bot()
+        bot._today = lambda: TODAY
+        bot._open_county = lambda county: None
+        calls = []
+
+        def per_county(county, *rest):
+            calls.append(county.name)
+            if county.name == "Wilson":
+                raise mod.PortalUnavailable("search: the site did not return a search result")
+            return ["lead"]
+        bot._collect_county = per_county
+        lead = MagicMock(mortgage_balance=1, property_address="x")
+        bot._collect_county = lambda county, *rest: (calls.append(county.name) or [lead]) if county.name != "Wilson" else per_county(county)
+        self.assertEqual(bot._collect(), [lead])
+        self.assertEqual(calls, ["Williamson", "Wilson"])
+
+
+STATE_ROW = {"PARCELID": "095 001    00104 000 2027", "OWNER": "DOE JOHN L ETUX JANE", "OWNER2": " ",
+             "ADDRESS": "MADE UP TRL 12", "SUBDIV": "SAMPLE FARMS PH 2", "LOT": "12", "DEEDBKPG": "R7600/18",
+             "APPRAISAL": 410000, "TAXYR": 2027, "MAILADDR": "12 MADE UP TRL", "MAILCITY": "LEBANON", "ZIP": "37087",
+             "PT": "00 Residential"}
+
+
+class LetteredBookTests(unittest.TestCase):
+    def test_maury_books_with_a_letter_are_read_on_rows_and_pages(self):
+        rows = parse_rows(ROWS.replace(" 10190-101 ", " R3081-1413 ").replace(" TD- 7600-21", " TD- R2700-21")
+                          .replace("<span>AT&nbsp;</span>", "<span>APST&nbsp;</span>"))
+        self.assertEqual((rows[0]["book"], rows[0]["page"], rows[0]["code"]), ("R3081", "1413", "APST"))
+        self.assertEqual(deed_of_trust_ref(rows[0])["book"], "R2700")
+        self.assertEqual(parse_detail(DETAIL.replace("Book# 7600", "Book# R2700"))["book"], "R2700")
+        self.assertEqual(parse_rows(ROWS)[0]["book"], "10190")
+
+
+class StateParcelMatchTests(unittest.TestCase):
+    DOT = {"lot": "12", "subdivision": "SAMPLE FARMS", "book": "7600", "page": "21"}
+
+    def found(self, *rows):
+        return state_match.candidates([{"attributes": r} for r in rows], ["DOE JOHN", "DOE JANE"])
+
+    def test_owner_and_lot_match_with_the_address_turned_round(self):
+        match = state_match.choose(self.found(STATE_ROW), {**self.DOT, "book": "1", "page": "1"}, "Wilson")
+        self.assertEqual((match["basis"], match["address"], match["total_appraisal"], match["appraisal_tax_year"]),
+                         ("owner_and_legal", "12 MADE UP TRL, LEBANON, TN 37087", 410000.0, 2027))
+        self.assertTrue(match["owner_is_borrower"] and match["source_url"].endswith("Wilson_Parcels/FeatureServer/0/query"))
+
+    def test_deed_just_ahead_of_the_trust_deed_matches_through_a_lettered_book(self):
+        row = {**STATE_ROW, "LOT": " ", "SUBDIV": " ", "MAILADDR": "PO BOX 1"}
+        match = state_match.choose(self.found(row), self.DOT, "Maury")
+        self.assertEqual((match["basis"], match["address"]), ("owner_and_deed", "12 MADE UP TRL, TN"))
+        self.assertIsNone(state_match.choose(self.found({**row, "DEEDBKPG": "R7600/40"}), self.DOT, "Maury"))
+
+    def test_owner_alone_another_owner_or_two_parcels_do_not_match(self):
+        bare = {**STATE_ROW, "LOT": " ", "DEEDBKPG": " "}
+        self.assertIsNone(state_match.choose(self.found(bare), self.DOT, "Wilson"))
+        self.assertEqual(self.found({**STATE_ROW, "OWNER": "ROE RICHARD"}), {})
+        two = self.found(STATE_ROW, {**STATE_ROW, "PARCELID": "095 002", "ADDRESS": "MADE UP TRL 14"})
+        self.assertIsNone(state_match.choose(two, self.DOT, "Wilson"))
+
+    def test_a_parcel_without_one_house_number_is_never_a_candidate(self):
+        for address in ("LICK CREEK RD N OF", "FLY HOLLOW RD 5970 -5974", " "):
+            self.assertEqual(self.found({**STATE_ROW, "ADDRESS": address}), {}, address)
+
+    def test_bot_asks_the_countys_own_layer(self):
+        bot = mod.TitleSearcherSubstituteTrusteeBot()
+        bot._layer = MagicMock(return_value=[{"attributes": STATE_ROW}])
+        match = bot._parcel(self.DOT, ["DOE JOHN", "DOE JANE"], "Wilson")
+        self.assertEqual(match["apn"], "095 001 00104 000 2027")
+        url, where, _ = bot._layer.call_args_list[0].args
+        self.assertEqual((url, where), (state_match.LAYERS["Wilson"], "OWNER LIKE 'DOE JOHN%' OR OWNER2 LIKE 'DOE JOHN%'"))
 
 
 class LeadAndCardTests(unittest.TestCase):
@@ -222,6 +328,38 @@ class LeadAndCardTests(unittest.TestCase):
         match = lead.raw_payload["parcel_match"]
         self.assertEqual((match["parcel_id"], match["checked_on"]), ("090K A 01200 00010090K", "2026-12-31"))
         self.assertTrue(match["source_url"].startswith("https://publicmaps.franklintn.gov"))
+
+    def test_wilson_lead_has_its_own_key_county_and_card_sources(self):
+        bot = mod.TitleSearcherSubstituteTrusteeBot()
+        row, dot = parse_rows(ROWS)[0], parse_detail(DETAIL)
+        parcel = state_match.choose(state_match.candidates([{"attributes": STATE_ROW}], ["DOE JOHN"]), dot, "Wilson")
+        lead = mod.build_lead(bot, row, dot, today=TODAY, parcel=parcel, county="Wilson")
+        self.assertEqual((lead.county, lead.property_address), ("Wilson", "12 MADE UP TRL, LEBANON, TN 37087"))
+        self.assertNotEqual(lead.pipeline_lead_key, self.lead().pipeline_lead_key)
+        self.assertIn("(Wilson book", lead.admin_notes)
+        row = {"id": "row-1", "property_address": lead.property_address, "source_url": lead.source_url,
+               "raw": lead.raw_payload}
+        # $410,000 county value against a $380,000 loan from 2019: under 30%, so it holds.
+        card = davidson_card(row, {"status": "none"}, TODAY, ranked=True, place=WILSON)
+        self.assertNotEqual(card["route"], "first_trace_review")
+        rich = {**row, "raw": {**lead.raw_payload, "parcel_match": {**lead.raw_payload["parcel_match"], "total_appraisal": 640000.0}}}
+        card = davidson_card(rich, {"status": "none"}, TODAY, ranked=True, place=WILSON)
+        self.assertEqual(card["route"], "first_trace_review")
+        self.assertIn("Wilson County", str(card))
+        self.assertNotIn("Williamson", str(card))
+        self.assertIn("2025 tax year", MAURY.value_basis)
+
+    def test_review_cards_only_its_own_countys_rows(self):
+        rows = [{"id": "a", "county": "Wilson", "raw_payload": {"recorded": "2026-12-15"}},
+                {"id": "b", "county": "Maury", "raw_payload": {"recorded": "2026-12-15"}},
+                {"id": "c", "county": "Williamson", "raw_payload": {"recorded": "2026-12-15"}}]
+        bot = MagicMock(appointment_lookback_days=120)
+        pages = iter([rows])
+        bot._page = lambda query: next(pages, [])
+        bot._ranked = MagicMock(side_effect=RuntimeError("stop after the row filter"))
+        with self.assertRaises(RuntimeError):
+            _review(bot, MagicMock(), TODAY, None, {}, {}, {}, [], {}, WILSON)
+        self.assertEqual(bot._ranked.call_args.args[1], ["a"])
 
     def card(self, lead, link=None):
         row = {"id": "row-1", "property_address": lead.property_address, "source_url": lead.source_url,
