@@ -17,6 +17,17 @@ SUFFIXES = {"ST", "STREET", "RD", "ROAD", "DR", "DRIVE", "AVE", "AVENUE",
 DIRECTIONS = {"N", "S", "E", "W", "NE", "NW", "SE", "SW"}
 
 
+def current_bill_year(years, as_of):
+    """The tax year of the current bill. Shelby dates a year's bills August 1
+    and they fall due from October 1, so from January the newest bill is last
+    year's. Before October: the newer of this year's and last year's that
+    the county shows. From October only this year's counts, so a parcel
+    still without one is not current."""
+    seen = {int(y) for y in years if str(y).strip().isdigit()}
+    allowed = {as_of.year} if as_of.month >= 10 else {as_of.year, as_of.year - 1}
+    return max(seen & allowed, default=as_of.year)
+
+
 def parcel_key(value):
     return re.sub(r"[\s-]", "", str(value or "")).upper()
 
@@ -38,11 +49,14 @@ def street_key(value):
 def select_parcel(data, address, notice_parcel, as_of):
     """Never choose the first hit: restrict to current realty and exact street."""
     wanted = street_key(address)
+    realty = [bill for bill in data.get("parcelData", [])
+              if bill.get("billCategory") == 20
+              and "REALTY" in (bill.get("accountsReceivableCode") or {}).get("description", "")
+              and street_key(bill.get("billLocation")) == wanted]
+    year = current_bill_year([bill.get("billYear") for bill in realty], as_of)
     candidates = {}
-    for bill in data.get("parcelData", []):
-        if (bill.get("billYear") != as_of.year or bill.get("billCategory") != 20
-                or "REALTY" not in (bill.get("accountsReceivableCode") or {}).get("description", "")
-                or street_key(bill.get("billLocation")) != wanted):
+    for bill in realty:
+        if bill.get("billYear") != year:
             continue
         key = parcel_key(bill.get("parcel"))
         if key:
@@ -65,7 +79,7 @@ def select_parcel(data, address, notice_parcel, as_of):
     bill = bills[0]
     return {"status": "matched", "parcel_id": bill["parcel"].strip(),
             "location": bill["billLocation"], "owner": (bill.get("customer") or {}).get("primaryName"),
-            "bill_number": bill["billNumber"], "tax_year": as_of.year,
+            "bill_number": bill["billNumber"], "tax_year": year,
             "match_method": "notice_parcel_and_street" if full_notice else "unique_county_street"}
 
 
@@ -79,10 +93,11 @@ def parcel_value(html, match, as_of):
             or field("Primary Owner") != match["owner"]):
         return {**match, "status": "detail_identity_conflict"}
     values = []
+    year = match.get("tax_year") or as_of.year   # the bill the search matched
     for tr in page.select("tr"):
         cells = [td.get_text(strip=True) for td in tr.select("td")]
         link = tr.select_one('a[href*="billNumberData="]')
-        if len(cells) != 8 or cells[1:3] != [str(as_of.year), "Shelby"] or not link:
+        if len(cells) != 8 or cells[1:3] != [str(year), "Shelby"] or not link:
             continue
         try:
             encoded = parse_qs(urlparse(link["href"]).query)["billNumberData"][0]
@@ -96,7 +111,7 @@ def parcel_value(html, match, as_of):
                 or street_key(bill.get("location")) != street_key(match["location"])
                 or bill.get("primaryName") != match["owner"]
                 or str(bill.get("billNumber")) != str(match["bill_number"])
-                or str(bill.get("year")) != str(as_of.year)
+                or str(bill.get("year")) != str(year)
                 or type(amount) not in (int, float) or amount <= 0
                 or cells[7] != f"${amount:,.2f}" or code not in RATIOS):
             continue

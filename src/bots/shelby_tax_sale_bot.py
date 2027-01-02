@@ -13,6 +13,7 @@ from bs4 import BeautifulSoup
 
 from ._base import BotBase, LeadPayload, _supabase
 from ._value_guard import require_value_evidence, today_iso
+from ._shelby_trustee_value import current_bill_year
 from ._owner_lookup import LegacyTLSAdapter
 from ._tax_tract_review import CARD_KEY, STATUS_KEY, next_status, patch_for, shelby_card, shelby_wants_card
 
@@ -91,14 +92,16 @@ def parcel_evidence(html, facts, as_of):
     balance = field("Total Balance")
     if re.fullmatch(r"\$[\d,]+\.\d{2}", balance):
         evidence["total_tax_balance"] = float(balance[1:].replace(",", ""))
+    listed = [[td.get_text(strip=True) for td in tr.select("td")] for tr in page.select("tr")]
+    year = current_bill_year([c[1] for c in listed if len(c) == 8 and c[2] == "Shelby"], as_of)
     for tr in page.select("tr"):
         cells = [td.get_text(strip=True) for td in tr.select("td")]
         if (len(cells) == 8 and cells[2] == "Shelby" and cells[1].isdigit()
-                and int(cells[1]) < as_of.year and re.fullmatch(r"\$[\d,]+\.\d{2}", cells[6])):
+                and int(cells[1]) < year and re.fullmatch(r"\$[\d,]+\.\d{2}", cells[6])):
             due = float(cells[6][1:].replace(",", ""))
             if due > 0:
                 evidence.setdefault("visible_prior_year_balances", {})[cells[1]] = due
-        if len(cells) != 8 or cells[1:3] != [str(as_of.year), "Shelby"]:
+        if len(cells) != 8 or cells[1:3] != [str(year), "Shelby"]:
             continue
         link = tr.select_one('a[href*="billNumberData="]')
         if not link:
@@ -115,7 +118,7 @@ def parcel_evidence(html, facts, as_of):
         if not isinstance(assessed, (int, float)) or assessed <= 0 or cells[7] != f"${assessed:,.2f}":
             continue
         code = (bill.get("classification") or "").strip()
-        evidence.update(tax_year=as_of.year, assessed_value=assessed, tax_class=code)
+        evidence.update(tax_year=year, assessed_value=assessed, tax_class=code)
         ratio = {"R": 0.25, "I": 0.40, "C": 0.40}.get(code)
         if ratio:
             evidence.update(assessment_ratio=ratio, estimated_appraisal=round(assessed / ratio))
