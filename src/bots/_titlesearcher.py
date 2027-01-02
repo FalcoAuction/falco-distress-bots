@@ -49,8 +49,9 @@ _TRUSTEE_NAME = re.compile(r"\((?:SUB|SUC)\.? ?TR(?:USTEE)?\)|\b(?:LLC|PLLC|LLP|
                            r"ASSOCIATES|SOLUTIONS|RECON|SERVICES|TRUSTEE)\b", re.I)
 _HITS = re.compile(r"\((\d+)\s+hits?\)", re.I)
 _BILLED = re.compile(r"will be billed\s*\$\s*(\d+(?:\.\d+)?)", re.I)
-_BOOK_PAGE = re.compile(r"\b(\d{1,6})-(\d{1,5})\b")
-_XREF = re.compile(r"^([A-Z]{1,6})-\s*(\d{1,6})-(\d{1,5})$")
+# Maury letters its books ("R3081-1413"); Williamson and Wilson do not.
+_BOOK_PAGE = re.compile(r"(?<![A-Z0-9])([A-Z]{0,2}\d{1,6})-(\d{1,5})\b")
+_XREF = re.compile(r"^([A-Z]{1,6})-\s*([A-Z]{0,2}\d{1,6})-(\d{1,5})$")
 
 
 def signed_in(page_html: str) -> bool:
@@ -62,10 +63,11 @@ def csrf_token(page_html: str) -> Optional[str]:
     return (node.get("value") or None) if node else None
 
 
-def search_params(name: str, start_mdy: str, end_mdy: str) -> Dict[str, str]:
-    """Name search for appointments of trustee in a recorded-date range."""
+def search_params(name: str, start_mdy: str, end_mdy: str, itype: str = APPOINTMENT_TYPE) -> Dict[str, str]:
+    """Name search for appointments of trustee in a recorded-date range. Each
+    county has its own code for the document type."""
     return {"nameType": "2", "searchType": "PA", "indexType": "BOTH", "p1": name, "p2": "",
-            "startDate": start_mdy, "endDate": end_mdy, "itype": APPOINTMENT_TYPE, "executeSearch": "Execute Search"}
+            "startDate": start_mdy, "endDate": end_mdy, "itype": itype, "executeSearch": "Execute Search"}
 
 
 def open_params(index_name: str, rate: Optional[float] = None) -> Dict[str, str]:
@@ -180,7 +182,7 @@ def parse_detail(page_html: str) -> Dict[str, Any]:
         "doc_type": grab(r"Doc Type:\s*(.*?)\s*Lien Amt"),
         "recorded": _iso(grab(r"File Date:\s*(\d{1,2}/\d{1,2}/\d{4})") or "", "%m/%d/%Y"),
         "consideration": _money(grab(r"Mort\s*\$\s*([\d,]+(?:\.\d+)?)") or ""),
-        "book": grab(r"Book#\s*(\d+)"), "page": grab(r"Page#\s*(\d+)"),
+        "book": grab(r"Book#\s*([A-Z]{0,2}\d+)"), "page": grab(r"Page#\s*(\d+)"),
         "grantors": _cell_after(soup, "Grantor(s)", 0),
         "grantees": _cell_after(soup, "Grantor(s)", 1),
         "lot": legal.get("LOT"), "unit": None, "block": legal.get("BLOCK"), "section": legal.get("SECTION"),
