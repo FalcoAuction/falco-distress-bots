@@ -37,6 +37,16 @@ class CountyValueTests(unittest.TestCase):
     def test_personalty_old_year_and_wrong_street_excluded(self):
         d={"parcelData":[bill(billCategory=25),bill(billYear=2025),bill(location="1960 POPLAR")]}
         self.assertEqual(select_parcel(d,"1960 N Parkway",None,DAY)["status"],"no_current_match")
+    def test_last_years_bill_is_current_until_october(self):
+        # Shelby dates a year's bills August 1; in January the newest is last year's.
+        d={"parcelData":[bill(),bill(billYear=2025,billNumber=1)]}
+        for day in (date(2027,1,1),date(2027,7,31),date(2027,9,30)):
+            m=select_parcel(d,"1960 N Parkway",None,day)
+            self.assertEqual((m["status"],m["tax_year"],m["bill_number"]),("matched",2026,456),day)
+            self.assertEqual(parcel_value(page(m),m,day)["estimated_appraisal"],100000)
+        self.assertEqual(select_parcel(d,"1960 N Parkway",None,date(2027,10,1))["status"],"no_current_match")
+        new={"parcelData":[bill(),bill(billYear=2027,billNumber=2)]}
+        self.assertEqual(select_parcel(new,"1960 N Parkway",None,date(2027,8,15))["bill_number"],2)
     def test_duplicate_conflicting_owner_hold(self):
         d={"parcelData":[bill(),bill(customer={"primaryName":"OTHER OWNER"})]}
         self.assertEqual(select_parcel(d,row()["property_address"],"036065-A00048",DAY)["status"],"conflicting_current_bills")

@@ -6,6 +6,8 @@ from urllib.parse import parse_qs, urlsplit
 
 from bs4 import BeautifulSoup
 
+from ._shelby_trustee_value import current_bill_year
+
 CLASS_RATIOS = {"R": 0.25, "C": 0.40, "I": 0.40}
 RATIO_SOURCE = "https://www.shelbycountytrustee.com/208/Calculate-Taxes"
 SUFFIX = {"STREET":"ST", "ROAD":"RD", "AVENUE":"AVE", "DRIVE":"DR", "LANE":"LN", "PLACE":"PL",
@@ -44,9 +46,11 @@ def property_record(html, case, listing, day):
         return {**evidence, "status": "identity_conflict"}
     evidence.update(county_situs=location, status="current_bill_unverified")
     rows = []
+    listed = [[td.get_text(strip=True) for td in tr.select("td")] for tr in page.select("tr")]
+    year = current_bill_year([c[1] for c in listed if len(c) == 8 and c[2] == "Shelby"], day)
     for tr in page.select("tr"):
         cells = [td.get_text(strip=True) for td in tr.select("td")]
-        if len(cells) == 8 and cells[1:3] == [str(day.year), "Shelby"]:
+        if len(cells) == 8 and cells[1:3] == [str(year), "Shelby"]:
             rows.append((cells, tr.select_one('a[href*="billNumberData="]')))
     if len(rows) != 1 or not rows[0][1]:
         return evidence
@@ -61,7 +65,7 @@ def property_record(html, case, listing, day):
             or str(bill.get("parcel") or "").strip() != parcel or bill.get("altParcelId") != listing["alt_parcel"]
             or str(bill.get("location") or "").strip() != location):
         return evidence
-    evidence.update(status="matched_county_bill", tax_year=day.year, bill_number=cells[0],
+    evidence.update(status="matched_county_bill", tax_year=year, bill_number=cells[0],
                     owner_status="unverified", value_status="assessment_unverified")
     owner = field("Primary Owner")
     if owner and owner.upper() not in {"N/A","UNKNOWN","LOCATION","WITHHELD","REDACTED"} and owner == str(bill.get("primaryName") or "").strip():
